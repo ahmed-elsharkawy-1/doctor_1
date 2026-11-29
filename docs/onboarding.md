@@ -60,6 +60,16 @@ public and the file holds a doctor's contact details.
   116 px square, so crop to head and shoulders). It is embedded into the
   description when the command runs — see below.
 
+## Branches
+
+A new clinic starts with one branch, named "عيادة <area>" from the area in
+its `address` (never the street or the `city`), or the clinic's name when the
+address has none. The branch's own address and phone are left empty and fall
+back to the clinic's. `schedule` is that branch's
+week, and every account works there. Once `CLINIC_MULTI_BRANCH` is on, the
+doctor adds the other places they work in Settings → Branches, with their
+own hours, phone and map pin, and chooses which secretaries work at each.
+
 ## The routine
 
 ```bash
