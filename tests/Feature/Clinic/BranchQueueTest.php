@@ -183,6 +183,9 @@ class BranchQueueTest extends TestCase
         $this->booking($this->gedeila, '13:00', 'أحمد علي', BookingStatus::WITH_DOCTOR);
         $this->booking($this->gedeila, '13:20', 'منى حسن', BookingStatus::ARRIVED);
         $this->booking($this->tura, '17:00', 'سارة محمد');
+        // The board prints the doctor's name; a random one could hold any of
+        // the names this test looks for.
+        $this->clinic->doctor->update(['name' => 'د. نادية فؤاد']);
         $display = app(QueueDisplayService::class)->create($this->clinic, $this->owner, $this->gedeila->id, 'الصالة');
 
         $this->get(route('tv.show', $display->token))
