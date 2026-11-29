@@ -349,7 +349,12 @@ class Clinic extends Model
     /** @return BelongsToMany<User, $this> */
     public function staff(): BelongsToMany
     {
-        return $this->belongsToMany(User::class)->withTimestamps();
+        // Through ClinicUser, so a link made from this side still takes the
+        // account's owner flag.
+        return $this->belongsToMany(User::class)
+            ->using(ClinicUser::class)
+            ->withPivot('id', 'is_owner')
+            ->withTimestamps();
     }
 
     /**

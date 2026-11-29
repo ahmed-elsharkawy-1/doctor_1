@@ -9,6 +9,7 @@ use App\Services\Messaging\MessageSender;
 use App\Services\Messaging\OtpSender;
 use App\Services\Messaging\ZadxOtpSender;
 use App\Services\Settings\SystemSettings;
+use App\Services\V1\Dashboard\DoctorDashboardService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobProcessing;
@@ -23,6 +24,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // One per request: the dashboard's widgets share its lookups.
+        $this->app->scoped(DoctorDashboardService::class);
+
         $this->app->bind(MessageSender::class, function () {
             return match (config('clinic.messaging.driver')) {
                 'cloud_api' => new CloudApiMessageSender,
