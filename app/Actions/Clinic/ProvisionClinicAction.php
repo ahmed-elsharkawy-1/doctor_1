@@ -65,7 +65,8 @@ class ProvisionClinicAction
      */
     private function seedWeek(Clinic $clinic): void
     {
-        $existing = $clinic->schedules()->pluck('day_of_week')->all();
+        // The first branch's week, which the rows below are created in.
+        $existing = $clinic->schedules()->where('branch_id', $clinic->firstBranchId())->pluck('day_of_week')->all();
 
         foreach (DayOfWeek::week() as $day) {
             if (in_array($day, $existing, true) || in_array($day->value, $existing, true)) {

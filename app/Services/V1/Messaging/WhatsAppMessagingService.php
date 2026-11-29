@@ -14,6 +14,7 @@ use App\Models\Clinic;
 use App\Models\MessageTemplate;
 use App\Models\OutboundMessage;
 use App\Models\Patient;
+use App\Models\User;
 use App\Models\WaitingListEntry;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Arr;
@@ -148,12 +149,23 @@ class WhatsAppMessagingService
         return $this->sendForBookings($clinic, $templateKey, $query->get());
     }
 
-    public function sendForBooking(Clinic $clinic, int $bookingId, string $templateKey): array
+    /**
+     * One booking's message. A team member reaches only the bookings of the
+     * branches she works at — another branch's is "not found", as
+     * BookingService::find() has it — so the day's cancellation, which this
+     * template also is, never reaches a branch she cannot see.
+     */
+    public function sendForBooking(Clinic $clinic, int $bookingId, string $templateKey, ?User $actor = null): array
     {
         $booking = $clinic->bookings()
             ->with('patient')
             ->whereKey($bookingId)
             ->first();
+
+        if ($booking !== null && $actor !== null && $actor->isSecretary()
+            && ! $actor->accessibleBranches($clinic)->contains('id', $booking->branch_id)) {
+            $booking = null;
+        }
 
         if ($booking === null) {
             throw ApiException::make(

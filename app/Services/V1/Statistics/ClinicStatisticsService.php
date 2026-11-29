@@ -194,26 +194,38 @@ class ClinicStatisticsService
             ])
             ->pluck('created_at');
 
-        /** @var Collection<int, ClinicSchedule> $schedules */
-        $schedules = $this->clinic->schedules()->with('periods')->get()
-            ->keyBy(fn (ClinicSchedule $schedule) => $schedule->day_of_week->value);
+        // Each active branch's week, by day of week; outside hours is outside
+        // every branch's (a booking made in one branch's evening is not).
+        $branches = $this->clinic->branches()->active()->pluck('id');
 
+        /** @var Collection<int, Collection<int, ClinicSchedule>> $weeks */
+        $weeks = $this->clinic->schedules()->with('periods')
+            ->whereIn('branch_id', $branches)
+            ->get()
+            ->groupBy('branch_id')
+            ->map(fn ($week) => $week->keyBy(fn (ClinicSchedule $schedule) => $schedule->day_of_week->value));
+
+        // date => the branch ids its holidays close; null closes them all.
         $holidays = $this->clinic->holidays()
             ->whereDate('date', '>=', $this->from->copy()->subDay()->toDateString())
             ->whereDate('date', '<=', $this->to->toDateString())
-            ->pluck('date')
-            ->map(fn ($date) => Carbon::parse($date)->toDateString())
-            ->flip();
+            ->get(['date', 'branch_id'])
+            ->groupBy(fn ($holiday) => Carbon::parse($holiday->date)->toDateString())
+            ->map(fn ($onDay) => $onDay->contains(fn ($h) => $h->branch_id === null)
+                ? $branches
+                : $onDay->pluck('branch_id'));
 
         $onHoliday = 0;
         $outside = 0;
 
         foreach ($created as $createdAt) {
             $local = $this->appTime($createdAt)->setTimezone($tz);
+            $closed = $holidays->get($local->toDateString(), collect());
 
-            if ($holidays->has($local->toDateString())) {
+            // A holiday of the whole clinic: every active branch closed.
+            if ($branches->isNotEmpty() && $branches->diff($closed)->isEmpty()) {
                 $onHoliday++;
-            } elseif (! $this->isOpenAt($local, $schedules, $holidays)) {
+            } elseif (! $this->isOpenAt($local, $weeks, $holidays)) {
                 $outside++;
             }
         }
@@ -235,28 +247,34 @@ class ClinicStatisticsService
      * ran past midnight — covers the moment. Today's weekly pattern is used
      * for every date, as the doctor's report does.
      *
-     * @param  Collection<int, ClinicSchedule>  $schedules
-     * @param  Collection<string, int>  $holidays
+     * Any active branch, unless a holiday closed it that day.
+     *
+     * @param  Collection<int, Collection<int, ClinicSchedule>>  $weeks  branch id => day of week => schedule
+     * @param  Collection<string, Collection<int, int>>  $holidays  date => branch ids closed
      */
-    private function isOpenAt(Carbon $local, Collection $schedules, Collection $holidays): bool
+    private function isOpenAt(Carbon $local, Collection $weeks, Collection $holidays): bool
     {
         foreach ([$local->copy()->startOfDay(), $local->copy()->startOfDay()->subDay()] as $day) {
-            if ($holidays->has($day->toDateString())) {
-                continue;
-            }
+            $closed = $holidays->get($day->toDateString(), collect());
 
-            $schedule = $schedules->get(DayOfWeek::fromDate($day)->value);
+            foreach ($weeks as $branchId => $schedules) {
+                if ($closed->contains($branchId)) {
+                    continue;
+                }
 
-            if ($schedule === null || ! $schedule->is_open) {
-                continue;
-            }
+                $schedule = $schedules->get(DayOfWeek::fromDate($day)->value);
 
-            foreach ($schedule->periods as $period) {
-                /** @var ClinicSchedulePeriod $period */
-                [$opens, $closes] = $period->boundsOn($day, $local->getTimezone()->getName());
+                if ($schedule === null || ! $schedule->is_open) {
+                    continue;
+                }
 
-                if ($local->greaterThanOrEqualTo($opens) && $local->lessThan($closes)) {
-                    return true;
+                foreach ($schedule->periods as $period) {
+                    /** @var ClinicSchedulePeriod $period */
+                    [$opens, $closes] = $period->boundsOn($day, $local->getTimezone()->getName());
+
+                    if ($local->greaterThanOrEqualTo($opens) && $local->lessThan($closes)) {
+                        return true;
+                    }
                 }
             }
         }

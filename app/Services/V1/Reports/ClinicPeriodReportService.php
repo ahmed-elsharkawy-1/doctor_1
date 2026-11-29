@@ -122,6 +122,11 @@ class ClinicPeriodReportService
      * off sees older weeks through its current ones. Holidays are by date, so
      * those are always exact.
      *
+     * With branches the clinic is open on a day when any active branch is:
+     * open that weekday and not on holiday. It is on holiday when a holiday
+     * for every branch falls on it, or when each branch that would have
+     * opened has one of its own.
+     *
      * @return array<string, array{kind: string, note: ?string}>
      */
     private function openingDays(Clinic $clinic, ReportPeriod $period): array
@@ -130,18 +135,34 @@ class ClinicPeriodReportService
             ->whereDate('date', '>=', $period->from->toDateString())
             ->whereDate('date', '<=', $period->to->toDateString())
             ->get()
-            ->keyBy(fn ($holiday) => Carbon::parse($holiday->date)->toDateString());
+            ->groupBy(fn ($holiday) => Carbon::parse($holiday->date)->toDateString());
 
-        $open = $clinic->schedules()->pluck('is_open', 'day_of_week');
+        $branches = $clinic->branches()->active()->pluck('id');
+        // branch id => day of week => open
+        $weeks = $clinic->schedules()
+            ->whereIn('branch_id', $branches)
+            ->get(['branch_id', 'day_of_week', 'is_open'])
+            ->groupBy('branch_id')
+            ->map(fn ($week) => $week->mapWithKeys(fn ($day) => [$day->day_of_week->value => (bool) $day->is_open]));
         $days = [];
 
         for ($date = $period->from->copy(); $date->lessThanOrEqualTo($period->to); $date->addDay()) {
             $key = $date->toDateString();
-            $holiday = $holidays[$key] ?? null;
+            $onDay = $holidays->get($key, collect());
+            $everywhere = $onDay->first(fn ($holiday) => $holiday->branch_id === null);
+            $weekday = DayOfWeek::fromDate($date)->value;
+            $opening = $branches->filter(fn ($id) => $weeks->get($id)?->get($weekday) ?? false);
+            $closedBy = fn ($id) => $onDay->first(fn ($holiday) => $holiday->branch_id !== null && (int) $holiday->branch_id === (int) $id);
+            $stillOpen = $opening->reject(fn ($id) => $closedBy($id) !== null);
+            $ownHoliday = $opening->isNotEmpty()
+                ? ($stillOpen->isEmpty() ? $closedBy($opening->first()) : null)
+                // A closed weekday: a holiday still shows when every branch has one.
+                : ($branches->isNotEmpty() && $branches->every(fn ($id) => $closedBy($id) !== null) ? $closedBy($branches->first()) : null);
+            $holiday = $everywhere ?? $ownHoliday;
 
             $days[$key] = match (true) {
                 $holiday !== null => ['kind' => 'holiday', 'note' => $holiday->note],
-                ! ($open[DayOfWeek::fromDate($date)->value] ?? true) => ['kind' => 'closed', 'note' => null],
+                $stillOpen->isEmpty() => ['kind' => 'closed', 'note' => null],
                 default => ['kind' => 'open', 'note' => null],
             };
         }
