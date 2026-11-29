@@ -279,6 +279,118 @@ Sample values for each:
 | 7 | سارة أحمد · 15 سبتمبر 2026 · عيادة جديلة |
 | 8 | the same as 1 |
 
+## The other four, unchanged
+
+Already live; their text stays as it is with branches, only some values or
+links change (see the table near the top). Here in full, so all twelve
+templates are in one place — for a new WhatsApp account, or a check against
+what Meta holds. Same settings as above: Utility, Arabic, no header or
+footer.
+
+### Visit Guidelines: `visit_guidelines`
+
+Sent 10 seconds after the booking confirmation.
+
+```
+📋 تعليمات الزيارة:
+
+🕐 احضر قبل موعدك بـ {{1}} دقيقة. لو اتأخرت، هتدخل بعد الحالات المحجوزة الموجودة.
+
+📞 مش هتقدر تيجي؟ ألغِ الحجز بأسرع وقت علشان نقدر ندي الميعاد لمريض محتاجه. الغياب بدون إلغاء يوقف الحجز من التطبيق.
+
+🚑 الحالات الطارئة ليها الأولوية، فممكن عدد اللي قبلك يزيد.
+
+🔗 تابع دورك أول بأول من هنا: {{2}}
+
+شكرًا لتعاونك 🙏
+```
+
+| | Value | Sample |
+|---|---|---|
+| `{{1}}` | Arrive-early minutes, a bare number | 30 |
+| `{{2}}` | Tracking link, in full | https://elayadah.com/booking/AbC123 |
+
+**Button:** quick reply `الغاء الحجز` (approved without the hamza; keep it so).
+
+### Feedback Request: `appointment_rating_v4`
+
+Sent when a visit is marked done.
+
+```
+👋 أهلاً {{1}}،
+شكرًا لزيارتك النهارده 🙏
+
+رأيك في تجربة الحجز والانتظار بيفرق معانا، والتقييم مش هياخد غير دقيقة.
+
+ولحجز ميعاد جديد في أي وقت، الزرار متاح تحت 👇
+```
+
+| | Value | Sample |
+|---|---|---|
+| `{{1}}` | Patient name | سارة أحمد |
+
+**Buttons:** two *Visit website*, both dynamic `https://elayadah.com/{{1}}`, in this order:
+
+| # | Text | Sample URL |
+|---|---|---|
+| 1 | `قيّم تجربتك` | `https://elayadah.com/review/AbC123` |
+| 2 | `احجز ميعاد جديد` | `https://elayadah.com/dr-sara-ahmed/book?b=2` |
+
+With branches the second opens the patient's last-visited branch.
+
+### Clinic Announcement: `clinic_announcement_v2`
+
+Written by a super admin in the admin panel.
+
+```
+📢 تنبيه من عيادة {{1}}
+
+👋 أهلاً {{2}}،
+{{3}}
+
+لأي استفسار، العيادة متاحة على: {{4}}
+شكرًا 🙏
+```
+
+| | Value | Sample |
+|---|---|---|
+| `{{1}}` | Doctor; with some branches chosen, `د. … – <branch>` | د. سهام عبدالعزيز – عيادة الترعة |
+| `{{2}}` | Patient name | سارة أحمد |
+| `{{3}}` | The announcement, one paragraph | العيادة هتكون مقفولة يوم الخميس بسبب سفر الدكتورة. |
+| `{{4}}` | The patient's branch's phone, else the clinic's, E.164 | +201001234567 |
+
+No button.
+
+### Clinic Report: `clinic_report`
+
+The doctor's morning report — to the clinic's accounts, never a patient.
+
+```
+📊 تقرير {{1}}
+🏥 {{2}}
+
+✅ *كشوفات مكتملة:* {{3}}
+💰 *الدخل:* {{4}}
+
+لعرض التفاصيل كاملة اضغط على الزر بالأسفل.
+```
+
+| | Value | Sample |
+|---|---|---|
+| `{{1}}` | Period | يوم السبت 3 أكتوبر |
+| `{{2}}` | Clinic | عيادة د. سهام عبدالعزيز |
+| `{{3}}` | Completed visits | 4 |
+| `{{4}}` | Income | 940 ج.م |
+
+**Button:** *Visit website* `عرض التقرير`, dynamic URL
+`https://elayadah.com/reports/{{1}}` — unlike the others, the fixed part
+includes `reports/` — sample `https://elayadah.com/reports/day/2026-10-03`.
+
+### Not a WhatsApp template
+
+The booking verification code goes by **SMS** (Zadx), not WhatsApp, so it
+has nothing to create in WhatsApp Manager.
+
 ## Rollout
 
 1. Submit all 8 as UTILITY, `ar`, under the new names above.
