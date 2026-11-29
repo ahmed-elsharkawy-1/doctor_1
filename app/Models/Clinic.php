@@ -196,20 +196,22 @@ class Clinic extends Model
      * period — never before `daily_reminder_earliest`, and never later than
      * the clinic's own time. A closed day keeps the clinic's time; nobody is
      * booked on it anyway.
+     *
+     * With branches, the day opens when the earliest branch open that day
+     * does: one reminder run covers them all, and a later branch's patients
+     * are simply reminded earlier than they need be.
      */
     public function dailyReminderAt(Carbon $day): Carbon
     {
         $date = $day->toDateString();
         $set = Carbon::parse($date.' '.$this->reminderTime(), $this->timezone);
 
-        $schedule = $this->scheduleFor(DayOfWeek::fromDate($day));
-        $first = $schedule?->is_open ? $schedule->periods->first() : null;
+        $opens = $this->opensOn($day);
 
-        if ($first === null) {
+        if ($opens === null) {
             return $set;
         }
 
-        [$opens] = $first->boundsOn(Carbon::parse($date, $this->timezone), $this->timezone);
         $lead = $opens->copy()->subHours(max(0, (int) config('clinic.defaults.daily_reminder_lead_hours', 6)));
 
         if ($lead->gte($set)) {
@@ -438,6 +440,30 @@ class Clinic extends Model
     public function slugRedirects(): HasMany
     {
         return $this->hasMany(ClinicSlugRedirect::class);
+    }
+
+    /**
+     * When the first active branch open on this day opens, or null when
+     * none is.
+     */
+    private function opensOn(Carbon $day): ?Carbon
+    {
+        $date = Carbon::parse($day->toDateString(), $this->timezone);
+        $earliest = null;
+
+        foreach ($this->branches()->active()->get() as $branch) {
+            $schedule = $branch->scheduleFor(DayOfWeek::fromDate($date));
+            $first = $schedule?->is_open ? $schedule->periods->first() : null;
+
+            if ($first === null || $branch->isClosedOn($date)) {
+                continue;
+            }
+
+            [$opens] = $first->boundsOn($date, $this->timezone);
+            $earliest = $earliest === null ? $opens : $earliest->min($opens);
+        }
+
+        return $earliest;
     }
 
     public function scheduleFor(DayOfWeek $day): ?ClinicSchedule

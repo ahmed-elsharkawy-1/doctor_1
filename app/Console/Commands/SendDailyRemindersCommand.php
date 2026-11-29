@@ -6,6 +6,7 @@ use App\Enums\BookingKind;
 use App\Enums\BookingStatus;
 use App\Models\Booking;
 use App\Models\Clinic;
+use App\Models\ClinicHoliday;
 use App\Models\OutboundMessage;
 use App\Services\V1\Messaging\WhatsAppMessagingService;
 use Illuminate\Support\Carbon;
@@ -60,12 +61,6 @@ class SendDailyRemindersCommand extends ClinicReminderCommand
             return [];
         }
 
-        // A closed day has nobody to remind; bookings should not exist on it,
-        // but a holiday can be added after they were taken.
-        if ($clinic->holidays()->whereDate('date', $today)->exists()) {
-            return [];
-        }
-
         // A booking made later than this has only just had its confirmation;
         // the morning reminder would be a second message about the same visit.
         $madeBy = $reminderAt->copy()->subHours($clinic->dailyReminderMinHours());
@@ -88,6 +83,14 @@ class SendDailyRemindersCommand extends ClinicReminderCommand
             ->whereNotExists(fn ($query) => $query->from((new OutboundMessage)->getTable())
                 ->whereColumn('booking_id', 'bookings.id')
                 ->where('template_key', WhatsAppMessagingService::DAILY_REMINDER_KEY))
+            // A closed day has nobody to remind; bookings should not exist on
+            // it, but a holiday can be added after they were taken. Only the
+            // branch it closes — or every branch, for one without a branch.
+            ->whereNotExists(fn ($query) => $query->from((new ClinicHoliday)->getTable())
+                ->where('clinic_holidays.clinic_id', $clinic->id)
+                ->whereDate('clinic_holidays.date', $today)
+                ->where(fn ($q) => $q->whereNull('clinic_holidays.branch_id')
+                    ->orWhereColumn('clinic_holidays.branch_id', 'bookings.branch_id')))
             ->get()
             ->filter(function (Booking $booking) use ($clinic, $madeBy): bool {
                 // created_at is stored in the application's clock, which is

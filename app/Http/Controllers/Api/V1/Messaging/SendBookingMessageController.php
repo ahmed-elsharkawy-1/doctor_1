@@ -18,6 +18,7 @@ class SendBookingMessageController extends V1Controller
             $this->clinic($request),
             $booking,
             (string) $request->validated('template_key'),
+            $this->user($request),
         );
 
         return ApiResponse::success($result, __('messages.sent'));
