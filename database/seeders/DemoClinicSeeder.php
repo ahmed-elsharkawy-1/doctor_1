@@ -62,9 +62,9 @@ class DemoClinicSeeder extends Seeder
 
     /** @var array<int, list<array{0: string, 1: string}>> */
     private const SECOND_BRANCH_HOURS = [
-        0 => [['17:00', '21:00']], // Sunday
-        2 => [['17:00', '21:00']], // Tuesday
-        3 => [['17:00', '21:00']], // Wednesday
+        DayOfWeek::SUNDAY->value => [['17:00', '21:00']],
+        DayOfWeek::TUESDAY->value => [['17:00', '21:00']],
+        DayOfWeek::WEDNESDAY->value => [['17:00', '21:00']],
     ];
 
     /**
@@ -232,7 +232,8 @@ class DemoClinicSeeder extends Seeder
             $hours[$today->value] = [['09:00', '14:00']];
         }
 
-        foreach ($clinic->schedules as $schedule) {
+        // The first branch's week; the second has its own (secondBranch()).
+        foreach ($clinic->firstBranch()->schedules()->get() as $schedule) {
             $periods = $hours[$schedule->day_of_week->value] ?? null;
 
             $schedule->periods()->delete();
@@ -423,7 +424,8 @@ class DemoClinicSeeder extends Seeder
 
     private function rebook(Booking $cancelled, User $actor): void
     {
-        $startAt = $cancelled->start_at->copy()->addDays(3);
+        // Three days on; a week at the second branch, to stay on its evenings.
+        $startAt = $cancelled->start_at->copy()->addDays($cancelled->branch_id === $cancelled->clinic->firstBranchId() ? 3 : 7);
 
         if ($startAt->isFuture()) {
             return;

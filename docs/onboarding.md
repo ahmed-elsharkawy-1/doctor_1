@@ -62,8 +62,10 @@ public and the file holds a doctor's contact details.
 
 ## Branches
 
-A new clinic starts with one branch, named after its area (`address`, then
-`city`), with the clinic's address and phone. `schedule` is that branch's
+A new clinic starts with one branch, named "عيادة <area>" from the area in
+its `address` (never the street or the `city`), or the clinic's name when the
+address has none. The branch's own address and phone are left empty and fall
+back to the clinic's. `schedule` is that branch's
 week, and every account works there. Once `CLINIC_MULTI_BRANCH` is on, the
 doctor adds the other places they work in Settings → Branches, with their
 own hours, phone and map pin, and chooses which secretaries work at each.

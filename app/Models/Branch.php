@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use LogicException;
 
 /**
  * A place the doctor works from (ELA-16).
@@ -38,6 +39,21 @@ class Branch extends Model
         'waiting_list_enabled',
         'sort_order',
     ];
+
+    /**
+     * A branch with bookings or a waiting list is deactivated, never deleted:
+     * its history stays (Phase 8). The database cascades, as it does for a
+     * clinic, so deleting a clinic still takes everything with it.
+     */
+    protected static function booted(): void
+    {
+        static::deleting(function (self $branch): void {
+            if (Booking::query()->where('branch_id', $branch->id)->exists()
+                || WaitingListEntry::query()->where('branch_id', $branch->id)->exists()) {
+                throw new LogicException("Branch {$branch->id} has bookings or a waiting list: deactivate it instead.");
+            }
+        });
+    }
 
     protected function casts(): array
     {

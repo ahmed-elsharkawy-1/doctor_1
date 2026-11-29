@@ -432,7 +432,8 @@ Split in two PRs: 8a the branch filter (✅), 8b the contract and the demo data 
     nothing reads them. ✅ (8b) NOT NULL on `bookings`, `slot_holds`,
     `waiting_list_entries` and `clinic_schedules` (holidays keep null = every
     branch). A branch with bookings or a waiting list can no longer be
-    deleted, only deactivated; holds and hours go with it. The `clinics`
+    deleted, only deactivated (kept by the Branch model; the keys cascade so
+    a clinic can still be deleted on MySQL). The `clinics`
     columns stay: the grep still finds readers (see the decision log).
   - `openapi.yaml`, the Postman collection and `docs/onboarding.md` are
     updated, and the demo seeder gets 2 branches. ✅ (8b) The demo clinic's

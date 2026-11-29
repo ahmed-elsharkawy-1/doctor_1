@@ -3,19 +3,23 @@
 namespace Tests\Feature\Clinic;
 
 use App\DTOs\V1\Branches\BranchData;
+use App\Enums\BookingSource;
+use App\Enums\WaitingListStatus;
 use App\Models\Booking;
 use App\Models\Branch;
+use App\Models\WaitingListEntry;
 use App\Services\V1\Branches\BranchService;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 use Tests\Concerns\InteractsWithClinic;
 use Tests\TestCase;
 
 /**
  * Phase 8, the contract: a booking, a hold, a waiting-list entry and a week
  * of hours are always at a branch, and a branch with history is never
- * deleted from under it.
+ * deleted from under it; a clinic still is, with everything.
  */
 class BranchContractTest extends TestCase
 {
@@ -57,7 +61,28 @@ class BranchContractTest extends TestCase
 
         Booking::factory()->forClinic($this->clinic)->create(['branch_id' => $this->tura->id]);
 
-        $this->expectException(QueryException::class);
+        $this->expectException(LogicException::class);
         $this->tura->delete();
+    }
+
+    public function test_a_clinic_with_bookings_and_a_waiting_list_can_still_be_deleted(): void
+    {
+        // MySQL cascades a clinic to its branches before their waiting lists:
+        // a branch key that restricted would refuse this.
+        $booking = Booking::factory()->forClinic($this->clinic)->create(['branch_id' => $this->tura->id]);
+        WaitingListEntry::query()->create([
+            'clinic_id' => $this->clinic->id,
+            'branch_id' => $this->tura->id,
+            'patient_id' => $booking->patient_id,
+            'visit_type_id' => $booking->visit_type_id,
+            'visit_date' => now()->addDay()->toDateString(),
+            'status' => WaitingListStatus::WAITING,
+            'source' => BookingSource::CLINIC,
+        ]);
+
+        DB::table('clinics')->where('id', $this->clinic->id)->delete();
+
+        $this->assertSame(0, DB::table('bookings')->where('clinic_id', $this->clinic->id)->count());
+        $this->assertSame(0, DB::table('branches')->where('clinic_id', $this->clinic->id)->count());
     }
 }
