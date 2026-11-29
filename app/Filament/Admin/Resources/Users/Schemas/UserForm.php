@@ -4,6 +4,7 @@ namespace App\Filament\Admin\Resources\Users\Schemas;
 
 use App\Enums\StaffPermission;
 use App\Enums\UserRole;
+use App\Models\Clinic;
 use App\Models\User;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
@@ -119,6 +120,18 @@ class UserForm
                         ->live()
                         ->visible(fn ($get): bool => $get('role') === UserRole::CLINIC->value)
                         ->helperText(__('filament.user.is_owner_hint')),
+
+                    // A login linked to several clinics may own some and work
+                    // at the others: the doctor's dashboard shows the money of
+                    // these only. With one clinic, an owner owns it.
+                    Select::make('owned_clinics')
+                        ->label(__('filament.user.owned_clinics'))
+                        ->multiple()
+                        ->options(fn ($get): array => Clinic::query()->whereIn('id', (array) $get('clinics'))->pluck('name', 'id')->all())
+                        ->visible(fn ($get): bool => $get('role') === UserRole::CLINIC->value && $get('is_owner') && count((array) $get('clinics')) > 1)
+                        ->required(fn ($get): bool => $get('role') === UserRole::CLINIC->value && $get('is_owner') && count((array) $get('clinics')) > 1)
+                        ->dehydrated(false)
+                        ->helperText(__('filament.user.owned_clinics_hint')),
 
                     // ELA-17: a team member works only at these. The doctor
                     // works at every branch and needs none.

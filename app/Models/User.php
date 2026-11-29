@@ -60,7 +60,41 @@ class User extends Authenticatable implements FilamentUser
     /** @return BelongsToMany<Clinic, $this> */
     public function clinics(): BelongsToMany
     {
-        return $this->belongsToMany(Clinic::class)->withTimestamps();
+        return $this->belongsToMany(Clinic::class)
+            ->using(ClinicUser::class)
+            ->withPivot('is_owner')
+            ->withTimestamps();
+    }
+
+    /**
+     * Which of its clinics this login owns: all of them for an owner unless
+     * `$owned` names some (the admin user form, for a login with several);
+     * none for anyone else.
+     *
+     * @param  list<int|string>|null  $owned
+     */
+    public function syncOwnership(?array $owned = null): void
+    {
+        $owned = $owned === null ? null : array_map('intval', $owned);
+
+        foreach ($this->clinics()->pluck('clinics.id') as $clinicId) {
+            $this->clinics()->updateExistingPivot($clinicId, [
+                'is_owner' => $this->is_owner && ($owned === null || in_array((int) $clinicId, $owned, true)),
+            ]);
+        }
+    }
+
+    /**
+     * The clinics that are this owner's — of all those the login is linked
+     * to — and are on. What the doctor's dashboard reads.
+     *
+     * @return BelongsToMany<Clinic, $this>
+     */
+    public function ownedClinics(): BelongsToMany
+    {
+        return $this->clinics()
+            ->wherePivot('is_owner', true)
+            ->where('clinics.is_active', true);
     }
 
     /**
@@ -128,11 +162,15 @@ class User extends Authenticatable implements FilamentUser
      * The clinic this account acts on. v1 assigns exactly one; when a user can
      * hold several, this becomes an explicit "active clinic" selection.
      */
+    /**
+     * The clinic the app opens: one that is on, the oldest first — the same
+     * one every time for a login linked to several.
+     */
     public function activeClinic(): ?Clinic
     {
         return $this->relationLoaded('clinics')
-            ? $this->clinics->first()
-            : $this->clinics()->first();
+            ? $this->clinics->sortBy([['is_active', 'desc'], ['id', 'asc']])->first()
+            : $this->clinics()->reorder()->orderByDesc('clinics.is_active')->orderBy('clinics.id')->first();
     }
 
     public function activeClinicId(): ?int
@@ -211,11 +249,23 @@ class User extends Authenticatable implements FilamentUser
     }
 
     /**
-     * Filament panel access — super admins and owners only (SPEC §2).
+     * Filament panel access: the operator's `admin` panel to super admins
+     * (SPEC §2); the `doctor` dashboard to a clinic's owner with a clinic of
+     * their own that is on.
      */
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->is_active && $this->role->usesPanel();
+        if (! $this->is_active) {
+            return false;
+        }
+
+        // The doctor's dashboard: an owner with at least one clinic of their
+        // own that is on.
+        if ($panel->getId() === 'doctor') {
+            return $this->isOwner() && $this->ownedClinics()->exists();
+        }
+
+        return $this->role->usesPanel();
     }
 
     /** @param Builder<self> $query */

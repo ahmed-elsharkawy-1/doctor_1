@@ -17,5 +17,9 @@ class CreateUser extends CreateRecord
     protected function afterCreate(): void
     {
         $this->record->pruneBranches();
+
+        // Which of its clinics an owner owns: asked only when it has several.
+        $several = $this->record->is_owner && count((array) ($this->data['clinics'] ?? [])) > 1;
+        $this->record->syncOwnership($several ? (array) ($this->data['owned_clinics'] ?? []) : null);
     }
 }

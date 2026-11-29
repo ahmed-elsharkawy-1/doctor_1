@@ -327,6 +327,8 @@ return [
         'doctor_hint' => 'Link an owner account to its doctor record.',
         'is_owner' => 'Doctor (full access)',
         'is_owner_hint' => 'Can do everything at every branch. Leave it off for an assistant.',
+        'owned_clinics' => 'Owner of these clinics',
+        'owned_clinics_hint' => "For a login linked to several clinics: pick the ones it owns. The doctor's dashboard shows the money of these only.",
         'branches' => 'Branches',
         'branches_hint' => 'The branches this person works at. Without one they cannot open the app.',
         'permissions' => 'Extra permissions',

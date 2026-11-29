@@ -247,6 +247,15 @@ return [
     ],
 
     /*
+    | The doctor's dashboard: a Filament panel the clinic's owner signs in to
+    | with the same email and password as the clinic app, to see the clinic
+    | across all its branches.
+    */
+    'doctor_panel' => [
+        'path' => env('CLINIC_DOCTOR_PANEL_PATH', 'doctor'),
+    ],
+
+    /*
     | Public doctor landing page — `/{slug}`.
     |
     | Path-based rather than a subdomain: one certificate, one origin, and the
@@ -257,6 +266,8 @@ return [
         'reserved' => [
             'app', 'admin', 'docs', 'api', 'livewire', 'storage', 'up', 'login',
             'booking', 'review', 'reports', 'handoff', 'privacy', 'tv',
+            // The doctor's dashboard (clinic.doctor_panel.path).
+            'doctor',
             // The path tracking links used before they were made readable.
             'b',
         ],

@@ -15,8 +15,23 @@ class EditUser extends EditRecord
      * branches of clinics the account left, or all of them once it is the
      * doctor, who needs none (ELA-17).
      */
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        $data['owned_clinics'] = $this->record->clinics()->wherePivot('is_owner', true)->pluck('clinics.id')->all();
+
+        return $data;
+    }
+
     protected function afterSave(): void
     {
         $this->record->pruneBranches();
+
+        // Which of its clinics an owner owns: asked only when it has several.
+        $several = $this->record->is_owner && count((array) ($this->data['clinics'] ?? [])) > 1;
+        $this->record->syncOwnership($several ? (array) ($this->data['owned_clinics'] ?? []) : null);
     }
 }
