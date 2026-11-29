@@ -59,7 +59,7 @@ class VisitsChart extends ChartWidget
                 'x' => ['stacked' => true, 'reverse' => $rtl, 'ticks' => ['maxRotation' => 0, 'autoSkip' => true, 'maxTicksLimit' => 10]],
                 'y' => ['stacked' => true, 'beginAtZero' => true, 'position' => $rtl ? 'right' : 'left', 'ticks' => ['precision' => 0]],
             ],
-            'plugins' => ['legend' => ['rtl' => $rtl]],
+            'plugins' => ['legend' => ['rtl' => $rtl], 'tooltip' => ['rtl' => $rtl]],
         ];
     }
 }

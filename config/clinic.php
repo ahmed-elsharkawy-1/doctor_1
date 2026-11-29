@@ -266,8 +266,8 @@ return [
         'reserved' => [
             'app', 'admin', 'docs', 'api', 'livewire', 'storage', 'up', 'login',
             'booking', 'review', 'reports', 'handoff', 'privacy', 'tv',
-            // The doctor's dashboard (clinic.doctor_panel.path).
-            'doctor',
+            // The doctor's dashboard: the same value as clinic.doctor_panel.path.
+            env('CLINIC_DOCTOR_PANEL_PATH', 'doctor'),
             // The path tracking links used before they were made readable.
             'b',
         ],

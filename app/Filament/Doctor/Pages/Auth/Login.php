@@ -2,16 +2,19 @@
 
 namespace App\Filament\Doctor\Pages\Auth;
 
+use App\Enums\UserRole;
+use App\Models\User;
 use Filament\Auth\Pages\Login as BaseLogin;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The doctor's dashboard sign-in. An account with the right password that is
- * not a clinic's owner — an assistant — is told this dashboard is the
- * doctor's, rather than that its password is wrong. Nothing is given away:
- * the password was right.
+ * The doctor's dashboard sign-in. An assistant — an active clinic account
+ * that is not an owner — with the right password is told this dashboard is
+ * the doctor's, rather than that its password is wrong. Everyone else turned
+ * away (an inactive account, a super admin, an owner whose clinics are all
+ * off) gets the usual error, which says nothing about the password.
  */
 class Login extends BaseLogin
 {
@@ -30,7 +33,11 @@ class Login extends BaseLogin
     protected function isUserAllowedToAccessPanel(Authenticatable $user): bool
     {
         $allowed = parent::isUserAllowedToAccessPanel($user);
-        $this->notAnOwner = ! $allowed;
+        $this->notAnOwner = ! $allowed
+            && $user instanceof User
+            && $user->is_active
+            && $user->role === UserRole::CLINIC
+            && ! $user->is_owner;
 
         return $allowed;
     }

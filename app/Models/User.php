@@ -57,12 +57,23 @@ class User extends Authenticatable implements FilamentUser
         ];
     }
 
+    protected static function booted(): void
+    {
+        // An account made owner (or no longer one) is so at every clinic it is
+        // linked to; the admin user form then narrows it per clinic.
+        static::updated(function (self $user): void {
+            if ($user->wasChanged('is_owner')) {
+                $user->clinics()->newPivotQuery()->update(['is_owner' => (bool) $user->is_owner]);
+            }
+        });
+    }
+
     /** @return BelongsToMany<Clinic, $this> */
     public function clinics(): BelongsToMany
     {
         return $this->belongsToMany(Clinic::class)
             ->using(ClinicUser::class)
-            ->withPivot('is_owner')
+            ->withPivot('id', 'is_owner')
             ->withTimestamps();
     }
 
@@ -159,18 +170,15 @@ class User extends Authenticatable implements FilamentUser
     }
 
     /**
-     * The clinic this account acts on. v1 assigns exactly one; when a user can
-     * hold several, this becomes an explicit "active clinic" selection.
-     */
-    /**
-     * The clinic the app opens: one that is on, the oldest first — the same
-     * one every time for a login linked to several.
+     * The clinic the app opens: the first the login was linked to, as always —
+     * unless that one is switched off and another is on, which it opens then.
+     * The same one every time for a login linked to several.
      */
     public function activeClinic(): ?Clinic
     {
         return $this->relationLoaded('clinics')
-            ? $this->clinics->sortBy([['is_active', 'desc'], ['id', 'asc']])->first()
-            : $this->clinics()->reorder()->orderByDesc('clinics.is_active')->orderBy('clinics.id')->first();
+            ? $this->clinics->sortBy(fn (Clinic $c) => [$c->is_active ? 0 : 1, (int) $c->pivot->id])->first()
+            : $this->clinics()->reorder()->orderByDesc('clinics.is_active')->orderBy('clinic_user.id')->first();
     }
 
     public function activeClinicId(): ?int

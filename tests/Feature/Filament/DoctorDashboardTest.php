@@ -18,6 +18,7 @@ use App\Models\Booking;
 use App\Models\BookingReview;
 use App\Models\Branch;
 use App\Models\Clinic;
+use App\Models\Doctor;
 use App\Models\Patient;
 use App\Models\User;
 use App\Services\V1\Branches\BranchService;
@@ -405,5 +406,66 @@ class DoctorDashboardTest extends TestCase
         $this->assertSame([$second->id], $this->owner->fresh()->ownedClinics()->pluck('clinics.id')->all());
         // Still linked to both: the app keeps working at the first.
         $this->assertCount(2, $this->owner->fresh()->clinics);
+    }
+
+    /*
+    | Second review
+    */
+
+    public function test_the_app_opens_the_first_linked_clinic_unless_it_is_off(): void
+    {
+        $later = Clinic::factory()->create();
+        $earlier = Clinic::factory()->create();
+        $user = User::factory()->owner(Doctor::factory()->create(['clinic_id' => $later->id]))->create();
+        // Linked to the newer id first: link order wins, not the id.
+        $user->clinics()->attach($later->id);
+        $user->clinics()->attach($earlier->id);
+
+        $this->assertSame($later->id, $user->fresh()->activeClinic()->id);
+        $this->assertSame($later->id, $user->fresh()->load('clinics')->activeClinic()->id);
+
+        $later->update(['is_active' => false]);
+        $this->assertSame($earlier->id, $user->fresh()->activeClinic()->id);
+    }
+
+    public function test_only_an_assistant_is_told_the_dashboard_is_the_owners(): void
+    {
+        $failed = __('filament-panels::auth/pages/login.messages.failed');
+        $inactive = User::factory()->owner($this->clinic->doctor)->inClinic($this->clinic)->create(['password' => 'secret-password', 'is_active' => false]);
+        $admin = User::factory()->superAdmin()->create(['password' => 'secret-password']);
+
+        foreach ([$inactive, $admin] as $account) {
+            Livewire::test(Login::class)
+                ->fillForm(['email' => $account->email, 'password' => 'secret-password'])
+                ->call('authenticate')
+                ->assertHasFormErrors(['email' => $failed]);
+        }
+    }
+
+    public function test_making_an_account_an_owner_makes_it_one_at_its_clinics(): void
+    {
+        $this->assertFalse($this->secretary->ownedClinics()->exists());
+
+        $this->secretary->update(['is_owner' => true]);
+        $this->assertSame([$this->clinic->id], $this->secretary->ownedClinics()->pluck('clinics.id')->all());
+
+        $this->secretary->update(['is_owner' => false]);
+        $this->assertFalse($this->secretary->ownedClinics()->exists());
+    }
+
+    public function test_a_link_made_from_the_clinic_takes_the_accounts_owner_flag(): void
+    {
+        $other = Clinic::factory()->create();
+        $other->staff()->attach($this->owner->id);
+
+        $this->assertContains($other->id, $this->owner->ownedClinics()->pluck('clinics.id')->all());
+    }
+
+    public function test_no_new_patients_says_so(): void
+    {
+        $this->actingAs($this->owner);
+
+        Livewire::test(PatientsOverview::class, ['pageFilters' => ['period' => 'today']])
+            ->assertSee(__('doctor_panel.patients.none_new'));
     }
 }

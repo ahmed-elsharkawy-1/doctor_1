@@ -11,11 +11,8 @@ class EditUser extends EditRecord
     protected static string $resource = UserResource::class;
 
     /**
-     * The branches select only saves what it shows: drop assignments to
-     * branches of clinics the account left, or all of them once it is the
-     * doctor, who needs none (ELA-17).
-     */
-    /**
+     * Which of its clinics the login owns, for the form to show.
+     *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
@@ -26,6 +23,11 @@ class EditUser extends EditRecord
         return $data;
     }
 
+    /**
+     * The branches select only saves what it shows: drop assignments to
+     * branches of clinics the account left, or all of them once it is the
+     * doctor, who needs none (ELA-17). Then which clinics an owner owns.
+     */
     protected function afterSave(): void
     {
         $this->record->pruneBranches();

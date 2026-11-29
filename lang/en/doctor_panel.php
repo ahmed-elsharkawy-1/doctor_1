@@ -64,6 +64,7 @@ return [
         'total' => 'All your patients: :count',
         'return_rate' => 'Return rate',
         'returned' => ':count came back; :maturing too recent to tell',
+        'none_new' => 'No new patients in this period',
         'too_soon' => 'Too soon to tell: :count new patients seen too recently',
     ],
 

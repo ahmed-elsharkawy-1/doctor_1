@@ -38,9 +38,11 @@ class PatientsOverview extends StatsOverviewWidget
             Stat::make(__('doctor_panel.patients.new'), number_format($p['cohort_size']))
                 ->description(__('doctor_panel.patients.total', ['count' => number_format($p['total_patients'])])),
             Stat::make(__('doctor_panel.patients.return_rate'), $this->percent($p['return_rate']))
-                ->description($p['return_rate'] === null
-                    ? __('doctor_panel.patients.too_soon', ['count' => $p['maturing_count']])
-                    : __('doctor_panel.patients.returned', ['count' => $p['returned_count'], 'maturing' => $p['maturing_count']])),
+                ->description(match (true) {
+                    $p['cohort_size'] === 0 => __('doctor_panel.patients.none_new'),
+                    $p['return_rate'] === null => __('doctor_panel.patients.too_soon', ['count' => $p['maturing_count']]),
+                    default => __('doctor_panel.patients.returned', ['count' => $p['returned_count'], 'maturing' => $p['maturing_count']]),
+                }),
         ];
     }
 }
