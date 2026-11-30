@@ -53,9 +53,9 @@ return [
 
     // Who ended the booking (App\Enums\ClosedBy).
     'closed_by' => [
-        'clinic' => 'من العيادة',
-        'whatsapp' => 'من المريض عبر واتساب',
-        'daily_job' => 'من الإغلاق التلقائي آخر اليوم',
+        'clinic' => 'العيادة',
+        'whatsapp' => 'المريض (واتساب)',
+        'daily_job' => 'الإغلاق التلقائي',
     ],
 
     'cancel_reason' => [
