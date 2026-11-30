@@ -11,7 +11,6 @@ use App\Enums\ReviewRating;
 use App\Filament\Admin\Resources\OutboundMessages\OutboundMessageResource;
 use App\Models\Booking;
 use App\Services\V1\Reservations\ReservationExport;
-use App\Support\PersonKey;
 use Filament\Forms\Components\DatePicker;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -34,9 +33,16 @@ class ReservationsTable
             ->columns([
                 TextColumn::make('id')
                     ->label(__('filament.reservation.id'))
-                    ->searchable(query: fn (Builder $query, string $search): Builder => ctype_digit($search)
-                        ? $query->where('bookings.id', (int) $search)
-                        : $query)
+                    // A number is a reservation; a person key finds all of that
+                    // person's reservations, at any clinic.
+                    ->searchable(query: fn (Builder $query, string $search): Builder => match (true) {
+                        ctype_digit($search) => $query->where('bookings.id', (int) $search),
+                        preg_match('/^P[0-9a-f]{16}$/i', $search) === 1 => $query->whereHas(
+                            'patient',
+                            fn (Builder $patient) => $patient->where('person_key', 'P'.strtolower(substr($search, 1))),
+                        ),
+                        default => $query,
+                    })
                     ->sortable(),
 
                 TextColumn::make('clinic.name')
@@ -45,7 +51,7 @@ class ReservationsTable
 
                 TextColumn::make('person_key')
                     ->label(__('filament.reservation.person_key'))
-                    ->state(fn (Booking $record): ?string => PersonKey::for($record->patient?->phone))
+                    ->state(fn (Booking $record): ?string => ReservationExport::personKey($record))
                     ->fontFamily('mono')
                     ->copyable(),
 

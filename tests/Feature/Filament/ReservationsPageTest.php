@@ -15,6 +15,7 @@ use App\Models\Booking;
 use App\Models\BookingLinkOpen;
 use App\Models\BookingReview;
 use App\Models\OutboundMessage;
+use App\Models\Patient;
 use App\Models\User;
 use App\Services\V1\Messaging\WhatsAppMessagingService;
 use App\Services\V1\Reservations\ReservationExport;
@@ -55,16 +56,18 @@ class ReservationsPageTest extends TestCase
 
     private function booking(array $attributes = [], ?string $phone = null, $clinic = null): Booking
     {
-        $booking = Booking::factory()
-            ->forClinic($clinic ?? $this->clinic)
-            ->at(Carbon::parse('2026-09-10 19:00', 'Africa/Cairo'), 20)
-            ->create($attributes);
+        $clinic ??= $this->clinic;
 
+        // The patient is made with their phone: the person key is set once,
+        // when the patient is created.
         if ($phone !== null) {
-            $booking->patient->update(['phone' => $phone, 'name' => 'اسم سري']);
+            $attributes['patient_id'] ??= Patient::create(['clinic_id' => $clinic->id, 'name' => 'اسم سري', 'phone' => $phone])->id;
         }
 
-        return $booking;
+        return Booking::factory()
+            ->forClinic($clinic)
+            ->at(Carbon::parse('2026-09-10 19:00', 'Africa/Cairo'), 20)
+            ->create($attributes);
     }
 
     /**
@@ -409,6 +412,34 @@ class ReservationsPageTest extends TestCase
 
         $ids = array_column($this->csv(fn ($page) => $page->filterTable('real_clinics', false)), 'reservation_id');
         $this->assertContains((string) $demo->id, $ids);
+    }
+
+    /**
+     * A key the team flagged in a file finds every reservation of that
+     * person — at any clinic — with the patient code the clinic looks up.
+     */
+    public function test_a_person_key_finds_all_their_reservations(): void
+    {
+        $first = $this->booking(phone: '+201012345678');
+        $elsewhere = $this->booking(phone: '+201012345678', clinic: $this->otherClinic());
+        $someoneElse = $this->booking(phone: '+201099999999');
+
+        Livewire::actingAs($this->admin)
+            ->test(ListReservations::class)
+            ->filterTable('real_clinics', false)
+            ->searchTable(PersonKey::for('+201012345678'))
+            ->assertCanSeeTableRecords([$first, $elsewhere])
+            ->assertCanNotSeeTableRecords([$someoneElse]);
+    }
+
+    /** The stored key, not one worked out again: a changed phone keeps the old key. */
+    public function test_the_file_carries_the_stored_key(): void
+    {
+        $booking = $this->booking(phone: '+201012345678');
+        $key = $booking->patient->fresh()->person_key;
+        $booking->patient->update(['phone' => '+201055555555']);
+
+        $this->assertSame($key, $this->rowFor($this->csv(), $booking)['person_key']);
     }
 
     /** The file is what the filters show, not the whole table. */

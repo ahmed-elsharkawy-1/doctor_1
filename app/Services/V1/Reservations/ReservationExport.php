@@ -54,7 +54,7 @@ class ReservationExport
             ->select('bookings.*')
             ->with([
                 'clinic:id,name',
-                'patient:id,code,phone,online_booking_blocked_at',
+                'patient:id,code,phone,person_key,online_booking_blocked_at',
                 'visitType:id,name,is_new_patient_type',
             ])
             ->addSelect([
@@ -104,7 +104,7 @@ class ReservationExport
             'reservation_id' => $booking->id,
             'clinic_id' => $booking->clinic_id,
             'clinic' => $booking->clinic?->name,
-            'person_key' => PersonKey::for($booking->patient?->phone),
+            'person_key' => self::personKey($booking),
             'patient_code' => $booking->patient?->code,
             'patient_booking_number' => (int) $booking->patient_booking_number,
             'patient_blocked_now' => $this->flag($booking->patient?->online_booking_blocked_at !== null),
@@ -200,6 +200,15 @@ class ReservationExport
             ->where('template_key', $templateKey)
             ->orderByDesc('id')
             ->limit(1);
+    }
+
+    /**
+     * The patient's stored key — set once, so it never moves — or, for a
+     * patient the backfill has not reached yet, the same key worked out.
+     */
+    public static function personKey(Booking $booking): ?string
+    {
+        return $booking->patient?->person_key ?? PersonKey::for($booking->patient?->phone);
     }
 
     /** Cancelled by someone — the patient or the clinic — not closed by the night job. */
