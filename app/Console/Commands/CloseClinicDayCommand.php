@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
+use App\Enums\ClosedBy;
 use App\Models\Booking;
 use App\Models\Clinic;
 use App\Services\V1\Booking\SlotHoldService;
@@ -90,6 +91,7 @@ class CloseClinicDayCommand extends Command
                 'status' => BookingStatus::NO_SHOW,
                 'cancel_reason' => null,
                 'cancelled_at' => $now,
+                'closed_by' => ClosedBy::DAILY_JOB,
                 'updated_at' => $now,
             ]);
 
@@ -114,6 +116,7 @@ class CloseClinicDayCommand extends Command
             Booking::query()->whereKey($booking->id)->where('status', BookingStatus::WITH_DOCTOR)->update([
                 'status' => BookingStatus::DONE,
                 'completed_at' => $finished->format('Y-m-d H:i:s'),
+                'closed_by' => ClosedBy::DAILY_JOB,
                 'updated_at' => $now,
             ]);
         }
@@ -128,6 +131,7 @@ class CloseClinicDayCommand extends Command
                 'status' => BookingStatus::CANCELLED,
                 'cancel_reason' => CancelReason::INCOMPLETE,
                 'cancelled_at' => $now,
+                'closed_by' => ClosedBy::DAILY_JOB,
                 'updated_at' => $now,
             ]);
 

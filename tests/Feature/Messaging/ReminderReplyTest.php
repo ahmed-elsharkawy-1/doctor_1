@@ -4,6 +4,7 @@ namespace Tests\Feature\Messaging;
 
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
+use App\Enums\ClosedBy;
 use App\Enums\PatientResponse;
 use App\Enums\PatientResponseSource;
 use App\Events\ReminderResponseReceived;
@@ -166,6 +167,8 @@ class ReminderReplyTest extends TestCase
         $this->assertSame(CancelReason::PATIENT_CANCELLED, $booking->cancel_reason);
         $this->assertNotNull($booking->cancelled_at);
         $this->assertSame(PatientResponse::CANCELLED, $booking->patient_response);
+        $this->assertSame(ClosedBy::WHATSAPP, $booking->closed_by);
+        $this->assertFalse($booking->closed_by_inferred);
 
         $this->assertCount(1, $this->sender->texts);
         $this->assertStringContainsString('+201022334455', $this->sender->texts[0]['body']);
@@ -200,6 +203,7 @@ class ReminderReplyTest extends TestCase
         $this->assertSame(BookingStatus::CANCELLED, $booking->status);
         $this->assertSame(CancelReason::PATIENT_CANCELLED, $booking->cancel_reason);
         $this->assertSame(PatientResponse::CANCELLED, $booking->patient_response);
+        $this->assertSame(ClosedBy::WHATSAPP, $booking->closed_by);
         $this->assertStringContainsString('تم إلغاء حجزك', $this->sender->texts[0]['body']);
     }
 

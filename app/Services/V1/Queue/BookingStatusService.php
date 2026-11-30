@@ -5,6 +5,7 @@ namespace App\Services\V1\Queue;
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
+use App\Enums\ClosedBy;
 use App\Events\SlotsChanged;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
@@ -63,6 +64,7 @@ class BookingStatusService
 
         $booking = $this->advance($booking, BookingStatus::DONE, [
             'completed_at' => $pastDay ? $this->finishedAt($booking) : $this->now($booking),
+            'closed_by' => ClosedBy::CLINIC,
         ]);
 
         // Thanks the patient and carries the review link. Sent from here so it
@@ -99,6 +101,7 @@ class BookingStatusService
             $booking = $this->advance($booking, $target, [
                 'cancel_reason' => null,
                 'cancelled_at' => $this->now($booking),
+                'closed_by' => ClosedBy::CLINIC,
             ]);
 
             // A patient who keeps not turning up loses the public booking
@@ -120,9 +123,10 @@ class BookingStatusService
 
     /**
      * Cancelling frees the slot immediately — that is what makes rebooking
-     * after a postponement possible.
+     * after a postponement possible. `$by` is the clinic unless the patient
+     * cancelled from WhatsApp.
      */
-    public function cancel(Booking $booking, CancelReason $reason): Booking
+    public function cancel(Booking $booking, CancelReason $reason, ClosedBy $by = ClosedBy::CLINIC): Booking
     {
         if (! $booking->canBeCancelled()) {
             throw ApiException::make(
@@ -136,6 +140,7 @@ class BookingStatusService
             'status' => BookingStatus::CANCELLED,
             'cancel_reason' => $reason,
             'cancelled_at' => $this->now($booking),
+            'closed_by' => $by,
         ]);
 
         // Cancelling is the one status change that gives a slot back, so it

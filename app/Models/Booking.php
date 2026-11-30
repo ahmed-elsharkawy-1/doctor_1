@@ -7,6 +7,7 @@ use App\Enums\BookingReferral;
 use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
+use App\Enums\ClosedBy;
 use App\Enums\PatientLocation;
 use App\Enums\PatientResponse;
 use App\Enums\PatientResponseSource;
@@ -50,6 +51,8 @@ class Booking extends Model
         'called_in_at',
         'completed_at',
         'cancelled_at',
+        'closed_by',
+        'closed_by_inferred',
         'queue_entered_at',
         'contacted_at',
         'rebooked_booking_id',
@@ -105,6 +108,8 @@ class Booking extends Model
             'price' => 'decimal:2',
             'status' => BookingStatus::class,
             'cancel_reason' => CancelReason::class,
+            'closed_by' => ClosedBy::class,
+            'closed_by_inferred' => 'boolean',
             'patient_response' => PatientResponse::class,
             'patient_responded_at' => 'datetime',
             'patient_response_source' => PatientResponseSource::class,

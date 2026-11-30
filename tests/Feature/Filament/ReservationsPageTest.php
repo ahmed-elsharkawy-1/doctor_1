@@ -1,0 +1,272 @@
+<?php
+
+namespace Tests\Feature\Filament;
+
+use App\Enums\BookingSource;
+use App\Enums\BookingStatus;
+use App\Enums\CancelReason;
+use App\Enums\ClosedBy;
+use App\Enums\PatientResponse;
+use App\Enums\PatientResponseSource;
+use App\Enums\UserRole;
+use App\Filament\Admin\Resources\Reservations\Pages\ListReservations;
+use App\Filament\Admin\Resources\Reservations\ReservationResource;
+use App\Models\Booking;
+use App\Models\BookingLinkOpen;
+use App\Models\BookingReview;
+use App\Models\OutboundMessage;
+use App\Models\User;
+use App\Services\V1\Messaging\WhatsAppMessagingService;
+use App\Services\V1\Reservations\ReservationExport;
+use App\Support\PersonKey;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Livewire\Livewire;
+use Tests\Concerns\InteractsWithClinic;
+use Tests\TestCase;
+
+/**
+ * The product team's reservations page: one row per reservation, every
+ * column in the CSV, and patients never named — a person key and a patient
+ * code only.
+ */
+class ReservationsPageTest extends TestCase
+{
+    use InteractsWithClinic, RefreshDatabase;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Carbon::setTestNow(Carbon::parse('2026-09-12 12:00:00', 'Africa/Cairo'));
+
+        $this->setUpClinic();
+        $this->admin = User::factory()->create(['role' => UserRole::SUPER_ADMIN]);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
+    }
+
+    private function booking(array $attributes = [], ?string $phone = null, $clinic = null): Booking
+    {
+        $booking = Booking::factory()
+            ->forClinic($clinic ?? $this->clinic)
+            ->at(Carbon::parse('2026-09-10 19:00', 'Africa/Cairo'), 20)
+            ->create($attributes);
+
+        if ($phone !== null) {
+            $booking->patient->update(['phone' => $phone, 'name' => 'اسم سري']);
+        }
+
+        return $booking;
+    }
+
+    /**
+     * @return list<array<string, string>>
+     */
+    private function csv(?callable $configure = null): array
+    {
+        $page = Livewire::actingAs($this->admin)->test(ListReservations::class);
+
+        if ($configure !== null) {
+            $configure($page);
+        }
+
+        $response = $page->instance()->export();
+
+        ob_start();
+        $response->sendContent();
+        $raw = ob_get_clean();
+
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $raw);
+
+        $lines = array_map('str_getcsv', array_filter(explode("\n", substr($raw, 3)), 'strlen'));
+        $header = array_shift($lines);
+        $this->assertSame(ReservationExport::COLUMNS, $header);
+
+        return array_map(fn (array $line): array => array_combine($header, $line), $lines);
+    }
+
+    /** @param list<array<string, string>> $rows */
+    private function rowFor(array $rows, Booking $booking): array
+    {
+        $row = collect($rows)->firstWhere('reservation_id', (string) $booking->id);
+        $this->assertNotNull($row, 'no row for booking '.$booking->id);
+
+        return $row;
+    }
+
+    public function test_only_super_admins_reach_it(): void
+    {
+        $this->actingAs($this->owner)
+            ->get('/'.config('clinic.panel.path').'/reservations')
+            ->assertForbidden();
+
+        $this->assertFalse(ReservationResource::canViewAny());
+
+        $this->actingAs($this->admin);
+        $this->assertTrue(ReservationResource::canViewAny());
+        $this->assertFalse(ReservationResource::canCreate());
+        $this->assertFalse(ReservationResource::canEdit(new Booking));
+        $this->assertFalse(ReservationResource::canDelete(new Booking));
+    }
+
+    public function test_the_page_lists_reservations_without_names_or_phones(): void
+    {
+        $booking = $this->booking(phone: '+201012345678');
+
+        Livewire::actingAs($this->admin)
+            ->test(ListReservations::class)
+            ->assertOk()
+            ->assertCanSeeTableRecords([$booking])
+            ->assertSee(PersonKey::for('+201012345678'))
+            ->assertSee($booking->patient->code)
+            ->assertDontSee('اسم سري')
+            ->assertDontSee('1012345678');
+    }
+
+    public function test_the_csv_carries_the_whole_story_of_a_visit(): void
+    {
+        $visit = $this->booking([
+            'status' => BookingStatus::DONE,
+            'source' => BookingSource::PATIENT_WEB,
+            'arrived_at' => '2026-09-10 19:07:00',
+            'queue_entered_at' => '2026-09-10 19:07:00',
+            'called_in_at' => '2026-09-10 19:31:00',
+            'completed_at' => '2026-09-10 19:49:00',
+            'patient_response' => PatientResponse::CONFIRMED,
+            'patient_response_source' => PatientResponseSource::WHATSAPP,
+            'patient_responded_at' => '2026-09-10 11:05:00',
+            'closed_by' => ClosedBy::CLINIC,
+        ], phone: '+201012345678');
+        $visit->forceFill(['created_at' => '2026-09-08 19:00:00'])->saveQuietly();
+
+        OutboundMessage::create([
+            'clinic_id' => $this->clinic->id, 'patient_id' => $visit->patient_id, 'booking_id' => $visit->id,
+            'template_key' => WhatsAppMessagingService::DAILY_REMINDER_KEY, 'type' => 'template',
+            'rendered_body' => 'x', 'status' => 'read',
+        ]);
+        BookingLinkOpen::recordFirst($visit);
+        BookingReview::create([
+            'booking_id' => $visit->id, 'clinic_id' => $this->clinic->id, 'doctor_id' => $visit->doctor_id,
+            'patient_id' => $visit->patient_id, 'rating' => 'very_good', 'comment' => 'تعليق خاص', 'submitted_at' => now(),
+        ]);
+
+        $row = $this->rowFor($this->csv(), $visit);
+
+        $this->assertSame(PersonKey::for('+201012345678'), $row['person_key']);
+        $this->assertSame((string) $visit->patient->code, $row['patient_code']);
+        $this->assertSame('done', $row['status']);
+        $this->assertSame('clinic', $row['closed_by']);
+        $this->assertSame('no', $row['closed_by_inferred']);
+        $this->assertSame('patient_web', $row['source']);
+        $this->assertSame('2026-09-10 19:00:00', $row['appointment_at']);
+        $this->assertSame('48', $row['hours_booked_ahead']);
+        $this->assertSame('7', $row['minutes_late']);
+        $this->assertSame('24', $row['minutes_waiting']);
+        $this->assertSame('18', $row['visit_minutes']);
+        $this->assertSame('2026-09-10 19:49:00', $row['closed_at']);
+        $this->assertSame('read', $row['morning_reminder']);
+        $this->assertSame('confirmed', $row['patient_reply']);
+        $this->assertSame('whatsapp', $row['patient_reply_source']);
+        $this->assertSame('very_good', $row['review_rating']);
+        $this->assertSame('2026-09-12 12:00:00', $row['tracking_link_first_opened_at']);
+        $this->assertSame('1', $row['patient_booking_number']);
+    }
+
+    /** Nothing that names the patient, and no free text, leaves in the file. */
+    public function test_the_csv_never_carries_a_name_a_phone_or_free_text(): void
+    {
+        $booking = $this->booking(['notes' => 'ملاحظة السكرتيرة'], phone: '+201012345678');
+        BookingReview::create([
+            'booking_id' => $booking->id, 'clinic_id' => $this->clinic->id, 'doctor_id' => $booking->doctor_id,
+            'patient_id' => $booking->patient_id, 'rating' => 'bad', 'comment' => 'تعليق خاص', 'submitted_at' => now(),
+        ]);
+
+        $flat = json_encode($this->csv(), JSON_UNESCAPED_UNICODE);
+
+        foreach (['اسم سري', '1012345678', 'ملاحظة السكرتيرة', 'تعليق خاص'] as $secret) {
+            $this->assertStringNotContainsString($secret, $flat);
+        }
+    }
+
+    /** One person, one key — across their bookings and across clinics; another number, another key. */
+    public function test_the_person_key_follows_the_phone_number(): void
+    {
+        $first = $this->booking(phone: '+201012345678');
+        $elsewhere = $this->booking(phone: '+201012345678', clinic: $this->otherClinic());
+        $someoneElse = $this->booking(phone: '+201099999999');
+
+        $rows = $this->csv();
+
+        $this->assertSame($this->rowFor($rows, $first)['person_key'], $this->rowFor($rows, $elsewhere)['person_key']);
+        $this->assertNotSame($this->rowFor($rows, $first)['person_key'], $this->rowFor($rows, $someoneElse)['person_key']);
+    }
+
+    public function test_a_cancellation_says_how_close_to_the_visit_it_came(): void
+    {
+        $cancelled = $this->booking([
+            'status' => BookingStatus::CANCELLED,
+            'cancel_reason' => CancelReason::PATIENT_CANCELLED,
+            'cancelled_at' => '2026-09-10 17:30:00',
+            'closed_by' => ClosedBy::WHATSAPP,
+        ]);
+
+        $row = $this->rowFor($this->csv(), $cancelled);
+
+        $this->assertSame('90', $row['minutes_cancelled_before_appointment']);
+        $this->assertSame('whatsapp', $row['closed_by']);
+        $this->assertSame('patient_cancelled', $row['cancel_reason']);
+    }
+
+    public function test_the_second_booking_of_a_patient_is_numbered_two(): void
+    {
+        $first = $this->booking();
+        $second = Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse('2026-09-11 19:00', 'Africa/Cairo'), 20)
+            ->create(['patient_id' => $first->patient_id]);
+
+        $this->assertSame('2', $this->rowFor($this->csv(), $second)['patient_booking_number']);
+    }
+
+    /** Demo bookings would skew every number, so test clinics are out unless asked for. */
+    public function test_test_clinics_are_left_out_by_default(): void
+    {
+        $real = $this->booking();
+        $test = $this->otherClinic();
+        $test->update(['is_test' => true]);
+        $demo = $this->booking(clinic: $test);
+
+        $ids = array_column($this->csv(), 'reservation_id');
+        $this->assertContains((string) $real->id, $ids);
+        $this->assertNotContains((string) $demo->id, $ids);
+
+        $ids = array_column($this->csv(fn ($page) => $page->filterTable('real_clinics', false)), 'reservation_id');
+        $this->assertContains((string) $demo->id, $ids);
+    }
+
+    /** The file is what the filters show, not the whole table. */
+    public function test_the_csv_follows_the_filters(): void
+    {
+        $here = $this->booking();
+        $elsewhere = $this->booking(clinic: $this->otherClinic());
+
+        $ids = array_column($this->csv(fn ($page) => $page->filterTable('clinic_id', $this->clinic->id)), 'reservation_id');
+
+        $this->assertSame([(string) $here->id], $ids);
+        $this->assertNotContains((string) $elsewhere->id, $ids);
+    }
+
+    public function test_a_cell_that_would_run_as_a_formula_is_quoted(): void
+    {
+        $this->assertSame("'=1+1", ReservationExport::safeCell('=1+1'));
+        $this->assertSame('-15', ReservationExport::safeCell(-15));
+        $this->assertSame('', ReservationExport::safeCell(null));
+    }
+}

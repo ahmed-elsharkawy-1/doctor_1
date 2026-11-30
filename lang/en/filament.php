@@ -134,6 +134,28 @@ return [
         'submitted_at' => 'Submitted',
     ],
 
+    'reservation' => [
+        'label' => 'Reservation',
+        'plural_label' => 'Reservations',
+        'subheading' => 'One row per reservation, for analysis. Patients appear only as an anonymous person key and their clinic patient code — never a name or phone number. The CSV carries every column.',
+        'export' => 'Download CSV',
+        'id' => 'Reservation',
+        'clinic' => 'Clinic',
+        'person_key' => 'Person key',
+        'patient_code' => 'Patient code',
+        'appointment_at' => 'Appointment',
+        'source' => 'Booked by',
+        'status' => 'Status',
+        'closed_by' => 'Closed by',
+        'inferred' => '(inferred)',
+        'arrived_at' => 'Arrived',
+        'called_in_at' => 'Went in',
+        'completed_at' => 'Finished',
+        'real_clinics_only' => 'Real clinics only',
+        'from' => 'Visit from',
+        'until' => 'Visit until',
+    ],
+
     'outbound_message' => [
         'label' => 'WhatsApp message',
         'plural_label' => 'WhatsApp messages',

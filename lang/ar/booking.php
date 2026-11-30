@@ -51,6 +51,13 @@ return [
         'no_show' => 'لم يحضر',
     ],
 
+    // Who ended the booking (App\Enums\ClosedBy).
+    'closed_by' => [
+        'clinic' => 'من العيادة',
+        'whatsapp' => 'من المريض عبر واتساب',
+        'daily_job' => 'من الإغلاق التلقائي آخر اليوم',
+    ],
+
     'cancel_reason' => [
         'patient_cancelled' => 'المريضة ألغت',
         'emergency' => 'ظرف طارئ',

@@ -4,6 +4,7 @@ namespace App\Services\V1\Messaging;
 
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
+use App\Enums\ClosedBy;
 use App\Enums\PatientResponse;
 use App\Enums\PatientResponseSource;
 use App\Events\ReminderResponseReceived;
@@ -104,7 +105,7 @@ class WhatsAppReplyHandler
         }
 
         if ($response === PatientResponse::CANCELLED) {
-            $this->statuses->cancel($booking, CancelReason::PATIENT_CANCELLED);
+            $this->statuses->cancel($booking, CancelReason::PATIENT_CANCELLED, ClosedBy::WHATSAPP);
         }
 
         // A Cancel tap after the clinic confirmed by phone replaces that

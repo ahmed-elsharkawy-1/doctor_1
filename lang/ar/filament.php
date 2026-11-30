@@ -134,6 +134,28 @@ return [
         'submitted_at' => 'تاريخ التقييم',
     ],
 
+    'reservation' => [
+        'label' => 'حجز',
+        'plural_label' => 'الحجوزات',
+        'subheading' => 'صف لكل حجز، للتحليل. يظهر المريض فقط بمعرّف مجهول ورقم ملفه في العيادة — دون اسم أو رقم هاتف. ملف CSV يحتوي كل الأعمدة.',
+        'export' => 'تنزيل CSV',
+        'id' => 'الحجز',
+        'clinic' => 'العيادة',
+        'person_key' => 'معرّف الشخص',
+        'patient_code' => 'رقم الملف',
+        'appointment_at' => 'الموعد',
+        'source' => 'جهة الحجز',
+        'status' => 'الحالة',
+        'closed_by' => 'أُغلق بواسطة',
+        'inferred' => '(استنتاج)',
+        'arrived_at' => 'الوصول',
+        'called_in_at' => 'الدخول',
+        'completed_at' => 'الانتهاء',
+        'real_clinics_only' => 'العيادات الحقيقية فقط',
+        'from' => 'الزيارة من',
+        'until' => 'الزيارة حتى',
+    ],
+
     'outbound_message' => [
         'label' => 'رسالة واتساب',
         'plural_label' => 'رسائل واتساب',
