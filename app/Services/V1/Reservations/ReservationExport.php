@@ -29,8 +29,8 @@ class ReservationExport
     /** The columns, in file order. */
     public const COLUMNS = [
         'reservation_id', 'clinic_id', 'clinic',
-        'person_key', 'patient_code', 'patient_age', 'patient_booking_number', 'patient_blocked_now',
-        'visit_type', 'first_visit_type', 'booking_kind', 'source', 'booked_by_account_id', 'referral', 'patient_location',
+        'person_key', 'patient_code', 'patient_booking_number', 'patient_blocked_now',
+        'visit_type', 'new_patient_visit_type', 'booking_kind', 'source', 'booked_by_account_id', 'referral', 'patient_location',
         'booked_at', 'visit_date', 'appointment_at', 'duration_minutes', 'price',
         'from_waiting_list', 'rebooked_from_reservation_id',
         'status', 'cancel_reason', 'cancelled_at', 'closed_by', 'closed_by_inferred', 'closed_at',
@@ -54,7 +54,7 @@ class ReservationExport
             ->select('bookings.*')
             ->with([
                 'clinic:id,name',
-                'patient:id,code,phone,age,online_booking_blocked_at',
+                'patient:id,code,phone,online_booking_blocked_at',
                 'visitType:id,name,is_new_patient_type',
             ])
             ->addSelect([
@@ -106,11 +106,12 @@ class ReservationExport
             'clinic' => $booking->clinic?->name,
             'person_key' => PersonKey::for($booking->patient?->phone),
             'patient_code' => $booking->patient?->code,
-            'patient_age' => $booking->patient?->age,
             'patient_booking_number' => (int) $booking->patient_booking_number,
             'patient_blocked_now' => $this->flag($booking->patient?->online_booking_blocked_at !== null),
             'visit_type' => $booking->visitType?->name,
-            'first_visit_type' => $this->flag((bool) $booking->visitType?->is_new_patient_type),
+            // The visit type is the new-patient one (كشف) — not "their first
+            // visit", which is patient_booking_number = 1.
+            'new_patient_visit_type' => $this->flag((bool) $booking->visitType?->is_new_patient_type),
             'booking_kind' => $booking->booking_kind?->value,
             'source' => $booking->source?->value,
             // The staff account, never its name: a number the team can group by.

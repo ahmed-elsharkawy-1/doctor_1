@@ -179,6 +179,7 @@ class ReservationsPageTest extends TestCase
         $this->assertSame('very_good', $row['review_rating']);
         $this->assertSame('2026-09-12 12:00:00', $row['tracking_link_first_opened_at']);
         $this->assertSame('1', $row['patient_booking_number']);
+        $this->assertSame($visit->visitType->is_new_patient_type ? 'yes' : 'no', $row['new_patient_visit_type']);
     }
 
     /** Nothing that names the patient, and no free text, leaves in the file. */
@@ -191,6 +192,9 @@ class ReservationsPageTest extends TestCase
         ]);
 
         $flat = json_encode($this->csv(), JSON_UNESCAPED_UNICODE);
+
+        // Age is never collected and goes stale where typed once: not exported.
+        $this->assertNotContains('patient_age', ReservationExport::COLUMNS);
 
         foreach (['اسم سري', '1012345678', 'ملاحظة السكرتيرة', 'تعليق خاص'] as $secret) {
             $this->assertStringNotContainsString($secret, $flat);
