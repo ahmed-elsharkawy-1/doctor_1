@@ -221,8 +221,77 @@ class ReservationsPageTest extends TestCase
         $row = $this->rowFor($this->csv(), $cancelled);
 
         $this->assertSame('90', $row['minutes_cancelled_before_appointment']);
+        $this->assertSame('2026-09-10 17:30:00', $row['cancelled_at']);
         $this->assertSame('whatsapp', $row['closed_by']);
         $this->assertSame('patient_cancelled', $row['cancel_reason']);
+
+        // On the page: the date, the time and how far ahead, with the reason.
+        Livewire::actingAs($this->admin)
+            ->test(ListReservations::class)
+            ->assertSee('09-10 17:30')
+            ->assertSee(__('filament.reservation.before', ['time' => __('filament.reservation.duration_hm', ['h' => 1, 'm' => 30])]))
+            ->assertSee(CancelReason::PATIENT_CANCELLED->label());
+    }
+
+    /** cancelled_at is a cancellation's time only: a no-show's marking time stays in closed_at. */
+    public function test_a_no_show_has_no_cancel_time(): void
+    {
+        $noShow = $this->booking([
+            'status' => BookingStatus::NO_SHOW,
+            'cancelled_at' => '2026-09-11 06:00:04',
+            'closed_by' => ClosedBy::DAILY_JOB,
+        ]);
+
+        $row = $this->rowFor($this->csv(), $noShow);
+
+        $this->assertSame('', $row['cancelled_at']);
+        $this->assertSame('', $row['minutes_cancelled_before_appointment']);
+        $this->assertSame('2026-09-11 06:00:04', $row['closed_at']);
+    }
+
+    /** The messages around a visit, and the staff accounts behind it — accounts, not names. */
+    public function test_the_messages_and_staff_accounts_of_a_reservation(): void
+    {
+        $booking = $this->booking([
+            'source' => BookingSource::CLINIC,
+            'created_by' => $this->secretary->id,
+            'patient_response' => PatientResponse::CONFIRMED,
+            'patient_response_source' => PatientResponseSource::CLINIC,
+            'patient_response_by' => $this->secretary->id,
+        ]);
+        $message = fn (string $key, string $status, ?string $sentAt = null) => OutboundMessage::create([
+            'clinic_id' => $this->clinic->id, 'patient_id' => $booking->patient_id, 'booking_id' => $booking->id,
+            'template_key' => $key, 'type' => 'template', 'rendered_body' => 'x', 'status' => $status, 'sent_at' => $sentAt,
+        ]);
+        $message(WhatsAppMessagingService::VISIT_GUIDELINES_KEY, 'read');
+        $message(WhatsAppMessagingService::REMINDER_KEY, 'delivered', '2026-09-10 18:00:00');
+        $message(WhatsAppMessagingService::DELAYED_KEY, 'read');
+
+        $row = $this->rowFor($this->csv(), $booking);
+
+        $this->assertSame('read', $row['visit_guidelines_message']);
+        $this->assertSame('delivered', $row['turn_alert']);
+        $this->assertSame('2026-09-10 18:00:00', $row['turn_alert_sent_at']);
+        $this->assertSame('read', $row['delay_message']);
+        $this->assertSame((string) $this->secretary->id, $row['booked_by_account_id']);
+        $this->assertSame((string) $this->secretary->id, $row['reply_recorded_by_account_id']);
+        $this->assertStringNotContainsString($this->secretary->name, json_encode($row, JSON_UNESCAPED_UNICODE));
+    }
+
+    public function test_a_reservation_can_be_found_by_its_number(): void
+    {
+        // One patient (code 60001) with three bookings, numbered 1 to 3:
+        // searching 2 can only match the reservation number.
+        $first = $this->booking();
+        $wanted = $this->booking(['patient_id' => $first->patient_id]);
+        $other = $this->booking(['patient_id' => $first->patient_id]);
+        $this->assertStringNotContainsString((string) $wanted->id, (string) $first->patient->code);
+
+        Livewire::actingAs($this->admin)
+            ->test(ListReservations::class)
+            ->searchTable((string) $wanted->id)
+            ->assertCanSeeTableRecords([$wanted])
+            ->assertCanNotSeeTableRecords([$first, $other]);
     }
 
     public function test_the_second_booking_of_a_patient_is_numbered_two(): void

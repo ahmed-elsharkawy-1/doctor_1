@@ -29,14 +29,16 @@ class ReservationExport
     public const COLUMNS = [
         'reservation_id', 'clinic_id', 'clinic',
         'person_key', 'patient_code', 'patient_age', 'patient_booking_number', 'patient_blocked_now',
-        'visit_type', 'first_visit_type', 'booking_kind', 'source', 'referral', 'patient_location',
+        'visit_type', 'first_visit_type', 'booking_kind', 'source', 'booked_by_account_id', 'referral', 'patient_location',
         'booked_at', 'visit_date', 'appointment_at', 'duration_minutes', 'price',
         'from_waiting_list', 'rebooked_from_reservation_id',
-        'status', 'cancel_reason', 'closed_by', 'closed_by_inferred', 'closed_at',
+        'status', 'cancel_reason', 'cancelled_at', 'closed_by', 'closed_by_inferred', 'closed_at',
         'arrived_at', 'called_in_at', 'completed_at',
         'hours_booked_ahead', 'minutes_cancelled_before_appointment',
         'minutes_late', 'minutes_waiting', 'visit_minutes',
-        'morning_reminder', 'confirmation_message', 'patient_reply', 'patient_reply_source', 'patient_replied_at',
+        'confirmation_message', 'visit_guidelines_message', 'morning_reminder',
+        'patient_reply', 'patient_reply_source', 'reply_recorded_by_account_id', 'patient_replied_at',
+        'turn_alert', 'turn_alert_sent_at', 'delay_message',
         'tracking_link_first_opened_at', 'review_rating',
     ];
 
@@ -62,6 +64,10 @@ class ReservationExport
                     ->whereColumn('earlier.id', '<=', 'bookings.id'),
                 'morning_reminder_status' => $this->messageStatus(WhatsAppMessagingService::DAILY_REMINDER_KEY),
                 'confirmation_status' => $this->messageStatus(WhatsAppMessagingService::CONFIRMATION_KEY),
+                'guidelines_status' => $this->messageStatus(WhatsAppMessagingService::VISIT_GUIDELINES_KEY),
+                'turn_alert_status' => $this->messageStatus(WhatsAppMessagingService::REMINDER_KEY),
+                'turn_alert_sent_at' => $this->messageStatus(WhatsAppMessagingService::REMINDER_KEY, 'sent_at'),
+                'delay_status' => $this->messageStatus(WhatsAppMessagingService::DELAYED_KEY),
                 'link_first_opened_at' => BookingLinkOpen::query()
                     ->select('opened_at')
                     ->whereColumn('booking_id', 'bookings.id')
@@ -106,6 +112,8 @@ class ReservationExport
             'first_visit_type' => $this->flag((bool) $booking->visitType?->is_new_patient_type),
             'booking_kind' => $booking->booking_kind?->value,
             'source' => $booking->source?->value,
+            // The staff account, never its name: a number the team can group by.
+            'booked_by_account_id' => $booking->created_by,
             'referral' => $booking->referral?->value,
             'patient_location' => $booking->patient_location?->value,
             'booked_at' => $this->time($booking->created_at),
@@ -117,6 +125,9 @@ class ReservationExport
             'rebooked_from_reservation_id' => $booking->rebooked_from_id,
             'status' => $booking->status->value,
             'cancel_reason' => $booking->cancel_reason?->value,
+            // A cancellation's own time. A no-show's marking time is not a
+            // cancellation, so it is only in closed_at.
+            'cancelled_at' => $booking->status === BookingStatus::CANCELLED ? $this->time($booking->cancelled_at) : null,
             'closed_by' => $booking->closed_by?->value,
             'closed_by_inferred' => $booking->closed_by === null ? null : $this->flag($booking->closed_by_inferred),
             'closed_at' => $this->time($closedAt),
@@ -127,16 +138,21 @@ class ReservationExport
                 ? round($booking->created_at->diffInMinutes($start, false) / 60, 1)
                 : null,
             'minutes_cancelled_before_appointment' => $booking->status === BookingStatus::CANCELLED
-                ? $this->minutes($booking->cancelled_at, $start)
+                ? self::minutes($booking->cancelled_at, $start)
                 : null,
-            'minutes_late' => $this->minutes($start, $booking->arrived_at),
-            'minutes_waiting' => $this->minutes($booking->arrived_at, $booking->called_in_at),
-            'visit_minutes' => $this->minutes($booking->called_in_at, $booking->completed_at),
-            'morning_reminder' => $booking->morning_reminder_status,
+            'minutes_late' => self::minutes($start, $booking->arrived_at),
+            'minutes_waiting' => self::minutes($booking->arrived_at, $booking->called_in_at),
+            'visit_minutes' => self::minutes($booking->called_in_at, $booking->completed_at),
             'confirmation_message' => $booking->confirmation_status,
+            'visit_guidelines_message' => $booking->guidelines_status,
+            'morning_reminder' => $booking->morning_reminder_status,
             'patient_reply' => $booking->patient_response?->value,
             'patient_reply_source' => $booking->patient_response_source?->value,
+            'reply_recorded_by_account_id' => $booking->patient_response_by,
             'patient_replied_at' => $this->time($booking->patient_responded_at),
+            'turn_alert' => $booking->turn_alert_status,
+            'turn_alert_sent_at' => $this->time($booking->turn_alert_sent_at === null ? null : Carbon::parse($booking->turn_alert_sent_at)),
+            'delay_message' => $booking->delay_status,
             'tracking_link_first_opened_at' => $this->time($booking->link_first_opened_at === null ? null : Carbon::parse($booking->link_first_opened_at)),
             'review_rating' => $booking->review_rating,
         ];
@@ -171,10 +187,11 @@ class ReservationExport
         return preg_match('/^[=+\-@\t\r]/', $value) === 1 ? "'".$value : $value;
     }
 
-    private function messageStatus(string $templateKey): Builder
+    /** The latest message of one kind for the booking: its status, or another column of it. */
+    private function messageStatus(string $templateKey, string $column = 'status'): Builder
     {
         return OutboundMessage::query()
-            ->select('status')
+            ->select($column)
             ->whereColumn('booking_id', 'bookings.id')
             ->where('template_key', $templateKey)
             ->orderByDesc('id')
@@ -182,7 +199,7 @@ class ReservationExport
     }
 
     /** Whole minutes from one time to the next; negative when the second is earlier. */
-    private function minutes(?Carbon $from, ?Carbon $to): ?int
+    public static function minutes(?Carbon $from, ?Carbon $to): ?int
     {
         return $from === null || $to === null ? null : (int) round($from->diffInSeconds($to, false) / 60);
     }
