@@ -3,6 +3,7 @@
 namespace App\Services\V1\Reservations;
 
 use App\Enums\BookingStatus;
+use App\Enums\CancelReason;
 use App\Models\Booking;
 use App\Models\BookingLinkOpen;
 use App\Models\BookingReview;
@@ -35,7 +36,7 @@ class ReservationExport
         'status', 'cancel_reason', 'cancelled_at', 'closed_by', 'closed_by_inferred', 'closed_at',
         'arrived_at', 'called_in_at', 'completed_at',
         'hours_booked_ahead', 'minutes_cancelled_before_appointment',
-        'minutes_late', 'minutes_waiting', 'visit_minutes',
+        'minutes_late', 'minutes_waiting', 'minutes_waited_past_appointment', 'visit_minutes',
         'confirmation_message', 'visit_guidelines_message', 'morning_reminder',
         'patient_reply', 'patient_reply_source', 'reply_recorded_by_account_id', 'patient_replied_at',
         'turn_alert', 'turn_alert_sent_at', 'delay_message',
@@ -125,9 +126,10 @@ class ReservationExport
             'rebooked_from_reservation_id' => $booking->rebooked_from_id,
             'status' => $booking->status->value,
             'cancel_reason' => $booking->cancel_reason?->value,
-            // A cancellation's own time. A no-show's marking time is not a
-            // cancellation, so it is only in closed_at.
-            'cancelled_at' => $booking->status === BookingStatus::CANCELLED ? $this->time($booking->cancelled_at) : null,
+            // A cancellation's own time. A no-show's marking time, and the
+            // night job closing an "incomplete" visit, are not cancellations:
+            // those times are only in closed_at.
+            'cancelled_at' => self::isCancellation($booking) ? $this->time($booking->cancelled_at) : null,
             'closed_by' => $booking->closed_by?->value,
             'closed_by_inferred' => $booking->closed_by === null ? null : $this->flag($booking->closed_by_inferred),
             'closed_at' => $this->time($closedAt),
@@ -137,11 +139,12 @@ class ReservationExport
             'hours_booked_ahead' => $start && $booking->created_at
                 ? round($booking->created_at->diffInMinutes($start, false) / 60, 1)
                 : null,
-            'minutes_cancelled_before_appointment' => $booking->status === BookingStatus::CANCELLED
+            'minutes_cancelled_before_appointment' => self::isCancellation($booking)
                 ? self::minutes($booking->cancelled_at, $start)
                 : null,
             'minutes_late' => self::minutes($start, $booking->arrived_at),
             'minutes_waiting' => self::minutes($booking->arrived_at, $booking->called_in_at),
+            'minutes_waited_past_appointment' => self::waitedPastAppointment($booking),
             'visit_minutes' => self::minutes($booking->called_in_at, $booking->completed_at),
             'confirmation_message' => $booking->confirmation_status,
             'visit_guidelines_message' => $booking->guidelines_status,
@@ -196,6 +199,29 @@ class ReservationExport
             ->where('template_key', $templateKey)
             ->orderByDesc('id')
             ->limit(1);
+    }
+
+    /** Cancelled by someone — the patient or the clinic — not closed by the night job. */
+    public static function isCancellation(Booking $booking): bool
+    {
+        return $booking->status === BookingStatus::CANCELLED
+            && in_array($booking->cancel_reason, [CancelReason::PATIENT_CANCELLED, CancelReason::EMERGENCY], true);
+    }
+
+    /**
+     * How long the clinic kept them waiting: from their appointment, or from
+     * when they came if they came late, until they went in. Time a patient
+     * chose to come early is theirs, not a wait; going in early is no wait.
+     */
+    public static function waitedPastAppointment(Booking $booking): ?int
+    {
+        if ($booking->arrived_at === null || $booking->called_in_at === null) {
+            return null;
+        }
+
+        $from = $booking->start_at === null ? $booking->arrived_at : $booking->arrived_at->copy()->max($booking->start_at);
+
+        return max(0, (int) self::minutes($from, $booking->called_in_at));
     }
 
     /** Whole minutes from one time to the next; negative when the second is earlier. */

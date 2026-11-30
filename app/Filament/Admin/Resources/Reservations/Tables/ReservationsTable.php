@@ -114,16 +114,18 @@ class ReservationsTable
                     ->placeholder('—')
                     ->toggleable(),
 
-                // Negative: early.
+                // In words: a bare minus sign lands on the wrong side in
+                // Arabic and reads as nonsense. The CSV keeps the number.
                 TextColumn::make('minutes_late')
                     ->label(__('filament.reservation.minutes_late'))
-                    ->state(fn (Booking $record): ?int => ReservationExport::minutes($record->start_at, $record->arrived_at))
+                    ->state(fn (Booking $record): ?string => self::punctuality(ReservationExport::minutes($record->start_at, $record->arrived_at)))
+                    ->color(fn (Booking $record): ?string => (ReservationExport::minutes($record->start_at, $record->arrived_at) ?? 0) > 0 ? 'danger' : null)
                     ->placeholder('—')
                     ->toggleable(),
 
                 TextColumn::make('minutes_waiting')
                     ->label(__('filament.reservation.minutes_waiting'))
-                    ->state(fn (Booking $record): ?int => ReservationExport::minutes($record->arrived_at, $record->called_in_at))
+                    ->state(fn (Booking $record): ?int => ReservationExport::waitedPastAppointment($record))
                     ->placeholder('—')
                     ->toggleable(),
 
@@ -195,14 +197,25 @@ class ReservationsTable
             ]);
     }
 
-    /** "09-10 17:30 · قبل 1س 30د" — only for a cancellation. */
+    /** "متأخر 12" / "مبكر 10" / "في الموعد". */
+    private static function punctuality(?int $minutes): ?string
+    {
+        return match (true) {
+            $minutes === null => null,
+            $minutes > 0 => __('filament.reservation.late', ['m' => $minutes]),
+            $minutes < 0 => __('filament.reservation.early', ['m' => -$minutes]),
+            default => __('filament.reservation.on_time'),
+        };
+    }
+
+    /** "10/09 17:30 · قبل 1س 30د" — only for a cancellation by the patient or the clinic. */
     public static function cancelTime(Booking $booking): ?string
     {
-        if ($booking->status !== BookingStatus::CANCELLED || $booking->cancelled_at === null) {
+        if (! ReservationExport::isCancellation($booking) || $booking->cancelled_at === null) {
             return null;
         }
 
-        $at = $booking->cancelled_at->format('m-d H:i');
+        $at = $booking->cancelled_at->format('d/m H:i');
         $minutes = ReservationExport::minutes($booking->cancelled_at, $booking->start_at);
 
         if ($minutes === null) {

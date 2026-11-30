@@ -170,6 +170,7 @@ class ReservationsPageTest extends TestCase
         $this->assertSame('48', $row['hours_booked_ahead']);
         $this->assertSame('7', $row['minutes_late']);
         $this->assertSame('24', $row['minutes_waiting']);
+        $this->assertSame('24', $row['minutes_waited_past_appointment']);
         $this->assertSame('18', $row['visit_minutes']);
         $this->assertSame('2026-09-10 19:49:00', $row['closed_at']);
         $this->assertSame('read', $row['morning_reminder']);
@@ -228,9 +229,95 @@ class ReservationsPageTest extends TestCase
         // On the page: the date, the time and how far ahead, with the reason.
         Livewire::actingAs($this->admin)
             ->test(ListReservations::class)
-            ->assertSee('09-10 17:30')
+            ->assertSee('10/09 17:30')
             ->assertSee(__('filament.reservation.before', ['time' => __('filament.reservation.duration_hm', ['h' => 1, 'm' => 30])]))
             ->assertSee(CancelReason::PATIENT_CANCELLED->label());
+    }
+
+    /**
+     * Came 10 minutes early and went in 30 minutes after the appointment:
+     * 40 minutes since arrival, but only 30 the clinic kept them waiting.
+     * The page says early or late in words, never a bare minus sign.
+     */
+    public function test_an_early_patient_waits_only_from_the_appointment(): void
+    {
+        $early = $this->booking([
+            'status' => BookingStatus::DONE,
+            'arrived_at' => '2026-09-10 18:50:00',
+            'called_in_at' => '2026-09-10 19:30:00',
+            'completed_at' => '2026-09-10 19:45:00',
+        ]);
+
+        $row = $this->rowFor($this->csv(), $early);
+
+        $this->assertSame('-10', $row['minutes_late']);
+        $this->assertSame('40', $row['minutes_waiting']);
+        $this->assertSame('30', $row['minutes_waited_past_appointment']);
+
+        Livewire::actingAs($this->admin)
+            ->test(ListReservations::class)
+            ->assertTableColumnStateSet('minutes_late', __('filament.reservation.early', ['m' => 10]), $early)
+            ->assertTableColumnStateSet('minutes_waiting', 30, $early);
+    }
+
+    /** Called in before their time: no waiting at all, not a negative one. */
+    public function test_going_in_before_the_appointment_is_no_wait(): void
+    {
+        $booking = $this->booking([
+            'status' => BookingStatus::DONE,
+            'arrived_at' => '2026-09-10 18:40:00',
+            'called_in_at' => '2026-09-10 18:55:00',
+            'completed_at' => '2026-09-10 19:10:00',
+        ]);
+
+        $this->assertSame('0', $this->rowFor($this->csv(), $booking)['minutes_waited_past_appointment']);
+    }
+
+    public function test_on_time_and_late_read_as_words_on_the_page(): void
+    {
+        $this->booking(['status' => BookingStatus::DONE, 'arrived_at' => '2026-09-10 19:00:00', 'called_in_at' => '2026-09-10 19:05:00', 'completed_at' => '2026-09-10 19:20:00']);
+        $this->booking(['status' => BookingStatus::DONE, 'arrived_at' => '2026-09-10 19:12:00', 'called_in_at' => '2026-09-10 19:20:00', 'completed_at' => '2026-09-10 19:30:00']);
+
+        Livewire::actingAs($this->admin)
+            ->test(ListReservations::class)
+            ->assertSee(__('filament.reservation.on_time'))
+            ->assertSee(__('filament.reservation.late', ['m' => 12]));
+    }
+
+    /**
+     * "Incomplete" is the night job closing a visit that never went in, hours
+     * after it — not a cancellation, so no cancel time and no "minutes before".
+     */
+    public function test_an_incomplete_visit_has_no_cancel_time(): void
+    {
+        $incomplete = $this->booking([
+            'status' => BookingStatus::CANCELLED,
+            'cancel_reason' => CancelReason::INCOMPLETE,
+            'arrived_at' => '2026-09-10 19:05:00',
+            'cancelled_at' => '2026-09-11 06:00:03',
+            'closed_by' => ClosedBy::DAILY_JOB,
+        ]);
+
+        $row = $this->rowFor($this->csv(), $incomplete);
+
+        $this->assertSame('', $row['cancelled_at']);
+        $this->assertSame('', $row['minutes_cancelled_before_appointment']);
+        $this->assertSame('2026-09-11 06:00:03', $row['closed_at']);
+
+        Livewire::actingAs($this->admin)
+            ->test(ListReservations::class)
+            ->assertDontSee('11/09 06:00');
+    }
+
+    /**
+     * Excel turns a key of digits, or digits around one "e", into a number
+     * and the key is lost. Starting with a letter keeps every key text.
+     */
+    public function test_a_person_key_always_starts_with_a_letter(): void
+    {
+        foreach (range(1, 300) as $i) {
+            $this->assertMatchesRegularExpression('/^P[0-9a-f]{16}$/', PersonKey::for('+2010'.str_pad((string) $i, 8, '0', STR_PAD_LEFT)));
+        }
     }
 
     /** cancelled_at is a cancellation's time only: a no-show's marking time stays in closed_at. */

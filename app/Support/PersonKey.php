@@ -21,6 +21,8 @@ final class PersonKey
             return null;
         }
 
-        return substr(hash_hmac('sha256', $digits, 'person-key|'.config('app.key')), 0, 16);
+        // The leading letter keeps Excel from reading a key of digits — or
+        // digits around one "e" — as a number and losing it.
+        return 'P'.substr(hash_hmac('sha256', $digits, 'person-key|'.config('app.key')), 0, 16);
     }
 }
