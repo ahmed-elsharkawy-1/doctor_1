@@ -145,12 +145,13 @@ class BookingConfirmationMessageTest extends TestCase
         $booking = Booking::latest('id')->first();
         $variables = OutboundMessage::where('template_key', 'booking_confirmed')->latest('id')->first()->variables;
 
-        $this->assertCount(5, $variables);
+        $this->assertCount(6, $variables);
         $this->assertSame('سارة أحمد', $variables[0]);
         $this->assertSame($booking->visit_date->locale('ar')->isoFormat('D MMMM YYYY'), $variables[1]);
         $this->assertStringContainsString($booking->start_at->format('g:i'), $variables[2]);
         $this->assertSame($this->clinic->doctor->name, $variables[3]);
-        $this->assertSame('12 شارع مصدق، الدقي', $variables[4]);
+        $this->assertSame($booking->branch->name, $variables[4]);
+        $this->assertSame('12 شارع مصدق، الدقي', $variables[5]);
 
         // Meta rejects a parameter that is empty or carries a newline.
         foreach ($variables as $value) {

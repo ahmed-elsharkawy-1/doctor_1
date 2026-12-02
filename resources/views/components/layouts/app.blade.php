@@ -72,6 +72,14 @@
         .appbar .who { line-height: 1.3; }
         .appbar .who b { display: block; font-size: 0.95rem; }
         .appbar .who small { color: var(--muted); font-size: 0.8rem; }
+        .branch-switch { position: relative; }
+        .branch-here { display: block; color: var(--muted); font-size: 0.8rem; }
+        .branch-switch summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; list-style: none; padding: 0.35rem 0.7rem; border: 1px solid var(--line); border-radius: 999px; font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+        .branch-switch summary::-webkit-details-marker { display: none; }
+        /* Opens toward the inside of the screen, and never wider than it. */
+        .branch-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 0.3rem); z-index: 20; min-width: 12rem; max-width: calc(100vw - 2rem); background: var(--card, #fff); border: 1px solid var(--line); border-radius: 10px; padding: 0.3rem; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+        .branch-menu button { display: block; width: 100%; text-align: start; padding: 0.55rem 0.7rem; border: 0; background: none; border-radius: 8px; font: inherit; color: inherit; cursor: pointer; min-height: 44px; }
+        .branch-menu button:hover, .branch-menu button[aria-current] { background: var(--brand-soft, rgba(0,0,0,.05)); font-weight: 600; }
 
         .appbar .nav {
             order: 3;
@@ -104,7 +112,8 @@
         .appbar form { margin-inline-start: auto; }
 
         @media (min-width: 48rem) {
-            .appbar .nav { order: 0; width: auto; flex: 1; }
+            /* Wraps to a second line rather than cutting a link off. */
+            .appbar .nav { order: 0; width: auto; flex: 1; flex-wrap: wrap; overflow: visible; }
             .appbar form { margin-inline-start: 0; }
         }
 
@@ -171,8 +180,9 @@
 
         .subnav {
             display: flex;
+            /* Wraps rather than scrolls: a hidden tab is a tab nobody finds. */
+            flex-wrap: wrap;
             gap: 4px;
-            overflow-x: auto;
             margin-bottom: 14px;
             border-bottom: 1px solid var(--line);
         }
@@ -195,8 +205,11 @@
 
         .field input[type="text"],
         .field input[type="number"],
+        .field input[type="url"],
+        .field input[type="tel"],
         .field input[type="date"],
-        .field input[type="time"] {
+        .field input[type="time"],
+        .field select {
             padding: 0.55rem 0.75rem;
             border: 1px solid var(--line);
             border-radius: 0.6rem;
@@ -205,7 +218,20 @@
             font: inherit;
         }
 
-        .field input[type="text"], .field input[type="number"] { width: 100%; }
+        .field input[type="text"], .field input[type="number"],
+        .field input[type="url"], .field input[type="tel"], .field select { width: 100%; }
+        .field select { min-height: 2.75rem; }
+
+        /* Checkboxes and radios big enough to tap on a phone. */
+        input[type="checkbox"], input[type="radio"] { width: 1.25rem; height: 1.25rem; accent-color: var(--brand); flex: 0 0 auto; }
+
+        .flash-warn { background: var(--warn-soft); color: var(--warn); }
+
+        /* Time inputs outside a .field (the working-hours rows) look like the rest. */
+        input[type="time"] { padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--card); color: var(--ink); font: inherit; min-height: 2.75rem; }
+        .btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+        .btn-danger-solid:hover { color: #fff; opacity: 0.92; }
+        .btn:disabled { opacity: 0.55; cursor: progress; }
         .field small { display: block; margin-top: 0.3rem; font-size: 0.8rem; }
         .err { color: var(--danger); font-size: 0.85rem; margin-top: 0.25rem; }
 

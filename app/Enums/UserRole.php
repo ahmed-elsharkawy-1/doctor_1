@@ -44,6 +44,11 @@ enum UserRole: string
                 'settings.manage',
                 'prices.view',
                 'reports.view',
+                // Gated further per account: see StaffPermission.
+                StaffPermission::MANAGE_SCHEDULE->value,
+                StaffPermission::MANAGE_BRANCHES->value,
+                // The doctor only: see User::OWNER_ONLY_ABILITIES.
+                'team.manage',
             ],
         };
     }
@@ -60,10 +65,11 @@ enum UserRole: string
     }
 
     /**
-     * Roles that sign in to the Filament panel.
+     * Roles that sign in to the operator's Filament panel (`admin`).
      *
-     * Only the platform operator. A doctor runs their clinic entirely from the
-     * app — including revenue and retention — and never sees the panel.
+     * Only the platform operator. A doctor runs their clinic from the app, and
+     * reads their clinics side by side on their own dashboard — the separate
+     * `doctor` panel, which User::canAccessPanel() opens to a clinic's owner.
      */
     public function usesPanel(): bool
     {

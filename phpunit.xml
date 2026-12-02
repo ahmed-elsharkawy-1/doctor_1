@@ -19,6 +19,8 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- Random names in Latin script, so none can match the Arabic names tests search for or expect to be absent. -->
+        <env name="APP_FAKER_LOCALE" value="en_US" force="true"/>
         <env name="APP_TIMEZONE" value="Africa/Cairo"/>
         <env name="APP_LOCALE" value="ar"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>

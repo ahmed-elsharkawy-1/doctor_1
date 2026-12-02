@@ -41,6 +41,8 @@ return [
         'weekly_closed' => 'The clinic is closed that day',
         'holiday' => 'That day is a holiday',
         'outside_window' => 'That day is outside the booking window',
+        'branch_weekly_closed' => 'This branch is closed that day',
+        'branch_inactive' => 'This branch is not taking new bookings',
     ],
     'status' => [
         'booked' => 'Booked',
@@ -145,6 +147,9 @@ return [
         'cancelled_note' => 'Please contact the clinic to book a new appointment',
         'no_show' => 'Marked as not attended',
         'no_show_note' => 'Please contact the clinic to book a new appointment',
+        'candidates_loaded' => 'Patients loaded',
+        'nobody_to_move' => 'Nobody to move at the branches and day chosen',
+        'minutes_invalid' => 'That delay is not one of the allowed ones',
         'not_today' => 'Your appointment is coming up',
         'not_today_note' => 'The waiting count appears on the day of your booking',
         'am' => 'AM',
@@ -261,6 +266,9 @@ return [
         'done_sent' => 'We sent the details on WhatsApp to :patient.',
         'done_patient' => 'Client',
         'done_code' => 'Client code',
+        'branch_pick' => 'Choose the branch',
+        'branch_map' => ':branch on the map',
+        'done_branch' => 'Branch',
         'done_location' => 'Location',
         'done_track_title' => 'Follow your place in the queue',
         'done_track_lead' => 'The tracking page shows how many people are ahead of you and when to arrive — no waiting at the clinic.',
@@ -269,6 +277,15 @@ return [
     ],
 
     // Delaying the rest of today's patients.
+    'bulk_cancel' => [
+        'days_invalid' => 'Choose one or more days from today on, :days at most',
+        'days_past' => 'A day that has passed cannot be cancelled: start from today',
+        'cancelled' => '{1} One booking cancelled|[2,*] :count bookings cancelled',
+        'loaded' => 'Bookings loaded',
+        'nothing_to_cancel' => 'None of the bookings chosen can still be cancelled',
+        'unlisted' => '{1} One booking made since you looked was left as it is|[2,*] :count bookings made since you looked were left as they are',
+    ],
+
     'delay' => [
         'hours' => '{1} an hour|[2,*] :count hours',
         'minutes' => '{1} a minute|[2,*] :count minutes',

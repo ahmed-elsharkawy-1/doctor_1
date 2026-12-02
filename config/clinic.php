@@ -80,6 +80,46 @@ return [
     /*
     | Owner-editable app settings with fixed option sets.
     */
+    /*
+    | Multi-branch (ELA-16 … ELA-22). Every clinic has a branch already; this
+    | switch lets a doctor add a second. It stays off until working hours,
+    | booking and the queue are per branch, since a branch added before then
+    | would have no hours or bookings of its own.
+    */
+    /*
+    | Holidays (ELA-20): the longest range one entry may close, in days.
+    */
+    'holidays' => [
+        'max_range_days' => (int) env('CLINIC_HOLIDAY_MAX_RANGE_DAYS', 60),
+    ],
+
+    /*
+    | Waiting-room TVs (ELA-19): how many patients after the one with the
+    | doctor the board lists, how often it reloads, and how long before and
+    | after the branch's hours it stays up.
+    */
+    'displays' => [
+        'next_count' => (int) env('CLINIC_DISPLAY_NEXT_COUNT', 6),
+        'refresh_seconds' => (int) env('CLINIC_DISPLAY_REFRESH_SECONDS', 15),
+        'margin_minutes' => (int) env('CLINIC_DISPLAY_MARGIN_MINUTES', 60),
+    ],
+
+    /*
+    | Bulk cancellation (ELA-22): how many days one go may cover.
+    */
+    'bulk_cancel' => [
+        'max_days' => (int) env('CLINIC_BULK_CANCEL_MAX_DAYS', 14),
+    ],
+
+    'branches' => [
+        'multi_enabled' => (bool) env('CLINIC_MULTI_BRANCH', false),
+
+        // Less than this between the doctor's periods at two branches on the
+        // same day is saved with a warning: time to get from one to the
+        // other (ELA-20).
+        'min_gap_minutes' => (int) env('CLINIC_BRANCH_MIN_GAP_MINUTES', 30),
+    ],
+
     'settings' => [
         'patient_arrival_lead_minute_options' => [15, 20, 30, 45, 60],
         'whatsapp_cancel_cutoff_minute_options' => [0, 30, 60, 90, 120, 180, 240],
@@ -87,6 +127,23 @@ return [
 
     'messaging' => [
         'driver' => env('CLINIC_MESSAGING_DRIVER', 'log'),
+
+        /*
+        | The multi-branch versions of eight templates (ELA-22), each with a
+        | "🏥 العيادة: <branch>" line (docs/whatsapp/multi-branch-templates.md).
+        | Meta approved all eight on 2026-12-02; these names are sent in place
+        | of the table's provider_template_name for these keys.
+        */
+        'branch_template_names' => [
+            'booking_confirmed' => 'appointment_booking_confirmation_v5',
+            'appointment_reminder_today' => 'appointment_reminder_today_v3',
+            'appointment_reminder' => 'appointment_reminder_v3',
+            'appointment_delayed' => 'appointment_delayed_v3',
+            'day_cancelled' => 'booking_cancellation_v3',
+            'waiting_list_joined' => 'waiting_list_joined_v2',
+            'waiting_list_no_slot_opened' => 'waiting_list_no_slot_opened_v4',
+            'waiting_list_slot_booked' => 'waiting_list_slot_booked_v2',
+        ],
     ],
 
     /*
@@ -198,6 +255,15 @@ return [
     ],
 
     /*
+    | The doctor's dashboard: a Filament panel the clinic's owner signs in to
+    | with the same email and password as the clinic app, to see the clinic
+    | across all its branches.
+    */
+    'doctor_panel' => [
+        'path' => env('CLINIC_DOCTOR_PANEL_PATH', 'doctor'),
+    ],
+
+    /*
     | Public doctor landing page — `/{slug}`.
     |
     | Path-based rather than a subdomain: one certificate, one origin, and the
@@ -207,7 +273,9 @@ return [
         // Slugs the operator may not take, because a route already owns them.
         'reserved' => [
             'app', 'admin', 'docs', 'api', 'livewire', 'storage', 'up', 'login',
-            'booking', 'review', 'reports', 'handoff', 'privacy',
+            'booking', 'review', 'reports', 'handoff', 'privacy', 'tv',
+            // The doctor's dashboard: the same value as clinic.doctor_panel.path.
+            env('CLINIC_DOCTOR_PANEL_PATH', 'doctor'),
             // The path tracking links used before they were made readable.
             'b',
         ],

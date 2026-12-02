@@ -6,6 +6,7 @@ use App\Actions\Clinic\ProvisionClinicAction;
 use App\DTOs\V1\Settings\ScheduleDayData;
 use App\Enums\DayOfWeek;
 use App\Enums\DoctorSex;
+use App\Enums\StaffPermission;
 use App\Enums\UserRole;
 use App\Models\Clinic;
 use App\Models\Specialty;
@@ -219,6 +220,11 @@ class ClinicOnboardingService
                     'email' => Str::lower($account['email']),
                     'password' => $password,
                     'role' => UserRole::CLINIC,
+                    // The doctor's login holds everything; an assistant's
+                    // starts with the daily work plus working hours, as
+                    // assistants had before ELA-17.
+                    'is_owner' => $main,
+                    'permissions' => $main ? null : [StaffPermission::MANAGE_SCHEDULE->value],
                     // Only the doctor's own login carries a number and the
                     // link to the doctor, as on the existing clinics.
                     'phone' => $main ? $phone : null,
@@ -230,6 +236,10 @@ class ClinicOnboardingService
                 $user->email_verified_at = now();
                 $user->save();
                 $user->clinics()->attach($clinic->id);
+
+                if (! $main) {
+                    $user->branches()->attach($clinic->branches()->pluck('id')->all());
+                }
 
                 $accounts[] = ['name' => $user->name, 'email' => $user->email, 'password' => $password, 'main' => $main];
             }
@@ -244,7 +254,7 @@ class ClinicOnboardingService
                     continue;
                 }
 
-                $this->schedules->updateDay($clinic, ScheduleDayData::fromArray($day, [
+                $this->schedules->updateDay($clinic->firstBranch(), ScheduleDayData::fromArray($day, [
                     'is_open' => true,
                     'periods' => array_map(fn (array $period) => [
                         'start_time' => $period[0],

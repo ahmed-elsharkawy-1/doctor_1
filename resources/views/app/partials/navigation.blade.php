@@ -7,11 +7,18 @@
     $user = auth()->user();
     $clinic = $user->activeClinic();
 
+    // ELA-17: the current branch is always visible once there are two to
+    // choose from; with one, nothing about branches is shown at all.
+    $myBranches = $clinic === null ? collect() : $user->accessibleBranches($clinic);
+    $currentBranch = request()->attributes->get('branch')
+        ?? $myBranches->firstWhere('id', (int) session(\App\Services\V1\Branches\ActiveBranch::SESSION_KEY))
+        ?? $myBranches->first();
+
     // The call list is only worth a place in the bar while someone is on it —
     // the count is the mobile app's home-screen banner, in a nav entry.
     $awaitingRebooking = $clinic === null
         ? 0
-        : app(\App\Services\V1\Queue\QueueService::class)->awaitingRebookingCount($clinic);
+        : app(\App\Services\V1\Queue\QueueService::class)->awaitingRebookingCount($clinic, $currentBranch);
 
     $links = [
         ['route' => 'app.queue',        'label' => __('app.nav.queue'),     'ability' => 'queue.manage'],
@@ -24,13 +31,17 @@
         ['route' => 'app.reports',      'label' => __('app.nav.reports'),   'ability' => 'reports.view'],
         ['route' => 'app.reviews',      'label' => __('app.nav.reviews'),   'ability' => 'patients.view'],
         ['route' => 'app.messages',     'label' => __('app.nav.messages'),  'ability' => 'bookings.manage'],
+        // ELA-22: only with branches to choose between; one branch cancels
+        // its day from Messages, as it always has.
+        ['route' => 'app.bulk-cancel',  'label' => __('app.bulk_cancel.title'), 'ability' => 'bookings.manage', 'hidden' => $myBranches->count() < 2],
         ['route' => 'app.settings',     'label' => __('app.nav.settings'),  'ability' => 'settings.manage'],
     ];
 
     // Only for a clinic that keeps a waiting list, with today's and later
     // patients counted the way the call list's entry is.
-    if ($clinic?->offersWaitingList()) {
-        $waiting = app(\App\Services\V1\WaitingList\WaitingListService::class)->upcomingCount($clinic);
+    // The branch the header is on keeps a list (ELA-21).
+    if ($currentBranch?->offersWaitingList()) {
+        $waiting = app(\App\Services\V1\WaitingList\WaitingListService::class)->upcomingCount($clinic, $currentBranch);
 
         array_splice($links, 2, 0, [[
             'route' => 'app.waiting-list',
@@ -56,7 +67,31 @@
         <div class="who">
             <b>{{ $clinic?->name }}</b>
             <small>{{ $user->name }}</small>
+            {{-- One branch of several: nothing to switch, but say which. --}}
+            @if ($myBranches->count() === 1 && $clinic !== null && $clinic->branches()->count() > 1)
+                <small class="branch-here">🏥 {{ $currentBranch?->name }}</small>
+            @endif
         </div>
+
+        @if ($myBranches->count() > 1 && $currentBranch !== null)
+            <details class="branch-switch">
+                <summary aria-label="{{ __('app.branches.switch') }}">
+                    🏥 {{ $currentBranch->name }}
+                </summary>
+                <form method="POST" action="{{ route('app.branch.switch') }}" class="branch-menu">
+                    @csrf
+                    @foreach ($myBranches as $choice)
+                        <button type="submit" name="branch" value="{{ $choice->id }}"
+                                @if ($choice->id === $currentBranch->id) aria-current="true" @endif>
+                            {{ $choice->name }}
+                            @unless ($choice->is_active)
+                                <small>({{ __('app.settings.branch_inactive') }})</small>
+                            @endunless
+                        </button>
+                    @endforeach
+                </form>
+            </details>
+        @endif
 
         <div class="nav">
             @foreach ($links as $link)

@@ -114,7 +114,7 @@ class CloudApiMessageSenderTest extends TestCase
 
     /*
     |--------------------------------------------------------------------------
-    | The confirmation — 5 body params and a URL button
+    | The confirmation — 6 body params and a URL button
     |--------------------------------------------------------------------------
     */
 
@@ -133,16 +133,17 @@ class CloudApiMessageSenderTest extends TestCase
             // International, digits only — no leading plus.
             $this->assertSame('201012345601', $body['to']);
             $this->assertSame('template', $body['type']);
-            $this->assertSame('appointment_booking_confirmation_v4', $body['template']['name']);
+            $this->assertSame('appointment_booking_confirmation_v5', $body['template']['name']);
             $this->assertSame('ar', $body['template']['language']['code']);
 
             [$bodyComponent, $buttonComponent] = $body['template']['components'];
 
             $this->assertSame('body', $bodyComponent['type']);
-            // No arrival lead: it moved to the visit guidelines.
-            $this->assertCount(5, $bodyComponent['parameters']);
+            // No arrival lead: it moved to the visit guidelines. {{5}} is the
+            // branch, {{6}} its address.
+            $this->assertCount(6, $bodyComponent['parameters']);
             $this->assertSame('سارة أحمد', $bodyComponent['parameters'][0]['text']);
-            $this->assertSame('12 شارع مصدق، الدقي', $bodyComponent['parameters'][4]['text']);
+            $this->assertSame('12 شارع مصدق، الدقي', $bodyComponent['parameters'][5]['text']);
 
             $this->assertSame('button', $buttonComponent['type']);
             $this->assertSame('url', $buttonComponent['sub_type']);
@@ -284,13 +285,14 @@ class CloudApiMessageSenderTest extends TestCase
         Http::assertSent(function ($request) {
             $template = $request->data()['template'];
 
-            $this->assertSame('appointment_reminder_v2', $template['name']);
+            $this->assertSame('appointment_reminder_v3', $template['name']);
             $this->assertSame('ar', $template['language']['code']);
 
             [$bodyComponent, $buttonComponent] = $template['components'];
 
             $this->assertSame('body', $bodyComponent['type']);
-            $this->assertSame([['type' => 'text', 'text' => 'سارة أحمد']], $bodyComponent['parameters']);
+            $this->assertCount(2, $bodyComponent['parameters']);
+            $this->assertSame('سارة أحمد', $bodyComponent['parameters'][0]['text']);
 
             $this->assertSame('button', $buttonComponent['type']);
             $this->assertSame('url', $buttonComponent['sub_type']);
@@ -309,7 +311,7 @@ class CloudApiMessageSenderTest extends TestCase
         Http::assertSent(function ($request) {
             $template = $request->data()['template'];
 
-            $this->assertSame('appointment_reminder_today_v2', $template['name']);
+            $this->assertSame('appointment_reminder_today_v3', $template['name']);
             $this->assertSame('ar', $template['language']['code']);
 
             // No link and no URL button: the only actions are Confirm/Cancel.
@@ -318,8 +320,8 @@ class CloudApiMessageSenderTest extends TestCase
 
             $parameters = $template['components'][0]['parameters'];
 
-            // Patient, date, time, doctor — no address.
-            $this->assertCount(4, $parameters);
+            // Patient, date, time, doctor, branch — no address.
+            $this->assertCount(5, $parameters);
             $this->assertSame('سارة أحمد', $parameters[0]['text']);
             $this->assertSame('3 سبتمبر 2026', $parameters[1]['text']);
             $this->assertSame('6:30 مساءً', $parameters[2]['text']);
@@ -350,11 +352,11 @@ class CloudApiMessageSenderTest extends TestCase
 
     /*
     |--------------------------------------------------------------------------
-    | The cancellation — 4 body params and a button to rebook
+    | The cancellation — 5 body params and a button to rebook
     |--------------------------------------------------------------------------
     */
 
-    public function test_the_cancellation_is_posted_with_four_params_and_a_rebooking_button(): void
+    public function test_the_cancellation_is_posted_with_five_params_and_a_rebooking_button(): void
     {
         Http::fake([self::ENDPOINT => Http::response(['messages' => [['id' => 'wamid.CANCEL']]])]);
 
@@ -365,16 +367,16 @@ class CloudApiMessageSenderTest extends TestCase
         Http::assertSent(function ($request) {
             $template = $request->data()['template'];
 
-            $this->assertSame('booking_cancellation_v2', $template['name']);
+            $this->assertSame('booking_cancellation_v3', $template['name']);
             $this->assertSame('ar', $template['language']['code']);
 
             [$bodyComponent, $buttonComponent] = $template['components'];
 
-            // Patient, the cancelled date and time, the clinic's phone.
-            $this->assertSame(
-                ['سارة أحمد', '3 سبتمبر 2026', '6:30 مساءً', '+201012223344'],
-                array_column($bodyComponent['parameters'], 'text'),
-            );
+            // Patient, the cancelled date and time, the branch, its phone.
+            $values = array_column($bodyComponent['parameters'], 'text');
+            $this->assertCount(5, $values);
+            $this->assertSame(['سارة أحمد', '3 سبتمبر 2026', '6:30 مساءً'], array_slice($values, 0, 3));
+            $this->assertSame('+201012223344', $values[4]);
 
             $this->assertSame('button', $buttonComponent['type']);
             $this->assertSame('url', $buttonComponent['sub_type']);
@@ -444,7 +446,7 @@ class CloudApiMessageSenderTest extends TestCase
 
         $variables = $this->queueMessage(WhatsAppMessagingService::CONFIRMATION_KEY)->variables;
 
-        $this->assertSame('12 شارع مصدق، الدقي، الجيزة', $variables[4]);
+        $this->assertSame('12 شارع مصدق، الدقي، الجيزة', $variables[5]);
 
         foreach ($variables as $value) {
             $this->assertDoesNotMatchRegularExpression('/[٠-٩۰-۹]/u', (string) $value);

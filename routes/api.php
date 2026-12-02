@@ -11,6 +11,11 @@ use App\Http\Controllers\Api\V1\Booking\ReleaseSlotHoldController;
 use App\Http\Controllers\Api\V1\Booking\ShowBookingController;
 use App\Http\Controllers\Api\V1\Booking\SlotsController;
 use App\Http\Controllers\Api\V1\Booking\UpdateBookingController;
+use App\Http\Controllers\Api\V1\Branches\CreateBranchController;
+use App\Http\Controllers\Api\V1\Branches\ListBranchesController;
+use App\Http\Controllers\Api\V1\Branches\SetBranchActiveController;
+use App\Http\Controllers\Api\V1\Branches\SetBranchWaitingListController;
+use App\Http\Controllers\Api\V1\Branches\UpdateBranchController;
 use App\Http\Controllers\Api\V1\HomeController;
 use App\Http\Controllers\Api\V1\Messaging\CreateBroadcastController;
 use App\Http\Controllers\Api\V1\Messaging\ListMessageTemplatesController;
@@ -19,9 +24,12 @@ use App\Http\Controllers\Api\V1\Patients\SearchPatientsController;
 use App\Http\Controllers\Api\V1\Patients\ShowPatientController;
 use App\Http\Controllers\Api\V1\Patients\UpdateOnlineBookingController;
 use App\Http\Controllers\Api\V1\Patients\UpdateWhatsAppConsentController;
+use App\Http\Controllers\Api\V1\Queue\BulkCancellationController;
 use App\Http\Controllers\Api\V1\Queue\CancelBookingController;
 use App\Http\Controllers\Api\V1\Queue\ConfirmAttendanceController;
+use App\Http\Controllers\Api\V1\Queue\DelayCandidatesController;
 use App\Http\Controllers\Api\V1\Queue\DelayOptionsController;
+use App\Http\Controllers\Api\V1\Queue\EmergencyBranchesController;
 use App\Http\Controllers\Api\V1\Queue\EmergencyController;
 use App\Http\Controllers\Api\V1\Queue\MarkContactedController;
 use App\Http\Controllers\Api\V1\Queue\PostponeCandidatesController;
@@ -44,6 +52,8 @@ use App\Http\Controllers\Api\V1\Settings\ListVisitTypesController;
 use App\Http\Controllers\Api\V1\Settings\UpdateGeneralSettingsController;
 use App\Http\Controllers\Api\V1\Settings\UpdateScheduleDayController;
 use App\Http\Controllers\Api\V1\Settings\UpdateVisitTypeController;
+use App\Http\Controllers\Api\V1\Team\ListTeamController;
+use App\Http\Controllers\Api\V1\Team\UpdateTeamMemberController;
 use App\Http\Controllers\Api\V1\WaitingList\ListWaitingListController;
 use App\Http\Controllers\Api\V1\WaitingList\RemoveWaitingListEntryController;
 use App\Http\Controllers\Api\V1\WaitingList\StoreWaitingListEntryController;
@@ -99,23 +109,59 @@ Route::middleware(['auth:sanctum', 'clinic'])->group(function (): void {
                 ->name('api.v1.visit-types.hide');
         });
 
-        Route::prefix('schedule')->group(function (): void {
-            Route::get('/', GetScheduleController::class)->name('api.v1.schedule.index');
-            Route::put('{day}', UpdateScheduleDayController::class)
-                ->whereNumber('day')
-                ->name('api.v1.schedule.update');
-        });
-
-        Route::prefix('holidays')->group(function (): void {
-            Route::get('/', ListHolidaysController::class)->name('api.v1.holidays.index');
-            Route::post('/', CreateHolidayController::class)->name('api.v1.holidays.store');
-            Route::delete('{holiday}', DeleteHolidayController::class)
-                ->whereNumber('holiday')
-                ->name('api.v1.holidays.destroy');
-        });
-
         Route::put('settings/general', UpdateGeneralSettingsController::class)
             ->name('api.v1.settings.general');
+    });
+
+    /*
+    | Branches (ELA-16). Every team member can see them; adding, editing and
+    | deactivating needs "Manage branches", which the doctor holds.
+    */
+    Route::get('branches', ListBranchesController::class)->name('api.v1.branches.index');
+
+    Route::middleware('ability:branches.manage')->prefix('branches')->group(function (): void {
+        Route::post('/', CreateBranchController::class)->name('api.v1.branches.store');
+        Route::put('{branch}', UpdateBranchController::class)
+            ->whereNumber('branch')
+            ->name('api.v1.branches.update');
+        Route::post('{branch}/deactivate', SetBranchActiveController::class)
+            ->whereNumber('branch')
+            ->name('api.v1.branches.deactivate');
+        Route::post('{branch}/activate', SetBranchActiveController::class)
+            ->whereNumber('branch')
+            ->name('api.v1.branches.activate');
+        Route::put('{branch}/waiting-list', SetBranchWaitingListController::class)
+            ->whereNumber('branch')
+            ->name('api.v1.branches.waiting-list');
+    });
+
+    /*
+    | Settings → Team (ELA-17): each member's branches and extra permissions.
+    | The doctor's alone, whatever has been granted.
+    */
+    Route::middleware('ability:team.manage')->prefix('team')->group(function (): void {
+        Route::get('/', ListTeamController::class)->name('api.v1.team.index');
+        Route::put('{member}', UpdateTeamMemberController::class)
+            ->whereNumber('member')
+            ->name('api.v1.team.update');
+    });
+
+    /*
+    | Working hours and holidays. Every team member can read them (the booking
+    | screens show them); changing them needs "Manage schedule", which the
+    | doctor holds and can grant (ELA-17, ELA-20).
+    */
+    Route::get('schedule', GetScheduleController::class)->name('api.v1.schedule.index');
+    Route::get('holidays', ListHolidaysController::class)->name('api.v1.holidays.index');
+
+    Route::middleware('ability:schedule.manage')->group(function (): void {
+        Route::put('schedule/{day}', UpdateScheduleDayController::class)
+            ->whereNumber('day')
+            ->name('api.v1.schedule.update');
+        Route::post('holidays', CreateHolidayController::class)->name('api.v1.holidays.store');
+        Route::delete('holidays/{holiday}', DeleteHolidayController::class)
+            ->whereNumber('holiday')
+            ->name('api.v1.holidays.destroy');
     });
 
     /*
@@ -160,6 +206,11 @@ Route::middleware(['auth:sanctum', 'clinic'])->group(function (): void {
             ->name('api.v1.message-templates.index');
         Route::post('broadcasts', CreateBroadcastController::class)->name('api.v1.broadcasts.store');
 
+        // ELA-22: cancelling days at one or more branches, with bookings
+        // unticked; each gets the cancellation apology.
+        Route::get('bulk-cancellations', [BulkCancellationController::class, 'index'])->name('api.v1.bulk-cancellations.index');
+        Route::post('bulk-cancellations', [BulkCancellationController::class, 'store'])->name('api.v1.bulk-cancellations.store');
+
         // Patients asking for a full day. They join on the public page, or
         // the secretary adds one who phoned in; booking one of them is an
         // ordinary booking carrying `waiting_list_entry_id`.
@@ -202,6 +253,9 @@ Route::middleware(['auth:sanctum', 'clinic'])->group(function (): void {
         Route::get('emergency/delay/options', DelayOptionsController::class)
             ->name('api.v1.emergency.delay-options');
         Route::post('emergency', EmergencyController::class)->name('api.v1.emergency');
+        // ELA-22: a delay over one or more branches, each by its own time.
+        Route::get('emergency/branches', DelayCandidatesController::class)->name('api.v1.emergency.branches.candidates');
+        Route::post('emergency/branches', EmergencyBranchesController::class)->name('api.v1.emergency.branches');
 
         Route::get('rebooking-list', RebookingListController::class)->name('api.v1.rebooking-list');
 

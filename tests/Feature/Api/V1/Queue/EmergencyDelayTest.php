@@ -385,6 +385,7 @@ class EmergencyDelayTest extends TestCase
         $this->assertSame(WhatsAppMessagingService::DELAYED_KEY, $first->template_key);
         $this->assertSame([
             $from->patient->name,
+            $from->branch->name,
             '10:00 '.__('schedule.pm'),
             '9:00 '.__('schedule.pm'),
             '+201012345678',
@@ -394,8 +395,8 @@ class EmergencyDelayTest extends TestCase
         // Its own times, not the first patient's: it moved less, because the
         // gap before it absorbed part of the delay.
         $second = OutboundMessage::where('booking_id', $afterGap->id)->firstOrFail();
-        $this->assertSame('10:20 '.__('schedule.pm'), $second->variables[1]);
-        $this->assertSame('9:30 '.__('schedule.pm'), $second->variables[2]);
+        $this->assertSame('10:20 '.__('schedule.pm'), $second->variables[2]);
+        $this->assertSame('9:30 '.__('schedule.pm'), $second->variables[3]);
     }
 
     public function test_with_whatsapp_off_the_times_still_move(): void

@@ -9,8 +9,12 @@ use App\Services\Messaging\MessageSender;
 use App\Services\Messaging\OtpSender;
 use App\Services\Messaging\ZadxOtpSender;
 use App\Services\Settings\SystemSettings;
+use App\Services\V1\Dashboard\DoctorDashboardService;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -20,6 +24,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // One per request: the dashboard's widgets share its lookups.
+        $this->app->scoped(DoctorDashboardService::class);
+
         $this->app->bind(MessageSender::class, function () {
             return match (config('clinic.messaging.driver')) {
                 'cloud_api' => new CloudApiMessageSender,
@@ -43,6 +50,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // A waiting-room TV reloads its board every few seconds (ELA-19).
+        // Counted per screen, not per address: a plain `throttle:` shares one
+        // counter per IP with the reports login and reviews, and a clinic's
+        // TVs sit behind the same address as its doctor.
+        RateLimiter::for('tv', fn (Request $request) => Limit::perMinute(20)->by('tv|'.$request->route('token')));
+
         // Project settings saved on the admin page sit over .env. A worker
         // boots once and lives for hours, so it re-reads before each job.
         //
