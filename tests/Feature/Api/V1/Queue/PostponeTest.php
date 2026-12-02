@@ -4,6 +4,7 @@ namespace Tests\Feature\Api\V1\Queue;
 
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
+use App\Enums\ClosedBy;
 use App\Enums\DayOfWeek;
 use App\Models\Booking;
 use App\Models\Patient;
@@ -84,6 +85,7 @@ class PostponeTest extends TestCase
             $booking->refresh();
             $this->assertSame(BookingStatus::CANCELLED, $booking->status);
             $this->assertSame(CancelReason::EMERGENCY, $booking->cancel_reason);
+            $this->assertSame(ClosedBy::CLINIC, $booking->closed_by);
         }
     }
 

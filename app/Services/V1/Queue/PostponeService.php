@@ -5,6 +5,7 @@ namespace App\Services\V1\Queue;
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
+use App\Enums\ClosedBy;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Models\Branch;
@@ -54,6 +55,7 @@ class PostponeService
                     'status' => BookingStatus::CANCELLED,
                     'cancel_reason' => CancelReason::EMERGENCY,
                     'cancelled_at' => $now,
+                    'closed_by' => ClosedBy::CLINIC,
                     // A fresh worklist: nobody has been called yet.
                     'contacted_at' => null,
                     'updated_at' => $now,

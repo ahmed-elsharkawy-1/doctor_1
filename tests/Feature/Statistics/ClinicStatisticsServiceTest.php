@@ -41,8 +41,9 @@ class ClinicStatisticsServiceTest extends TestCase
         // Africa/Cairo here as in production — so the times below are Cairo.
         Carbon::setTestNow(Carbon::parse('2026-11-30 14:00:00', 'Africa/Cairo'));
 
-        // The migration stamps the tracking start with the real clock, which
-        // would drift past the frozen test dates. Pin it to the release date.
+        // The migration stamps the link-tracking start with the real clock,
+        // which runs past the fixed one above: pinned to the release day so
+        // the bookings below are never "before tracking began".
         DB::table('booking_link_tracking_starts')
             ->where('metric', 'queue_link_open')
             ->update(['started_at' => '2026-11-22 00:00:00']);

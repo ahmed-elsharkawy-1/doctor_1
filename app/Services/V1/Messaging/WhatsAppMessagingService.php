@@ -5,6 +5,7 @@ namespace App\Services\V1\Messaging;
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
+use App\Enums\ClosedBy;
 use App\Enums\PatientResponse;
 use App\Exceptions\ApiException;
 use App\Jobs\SendWhatsAppMessage;
@@ -747,6 +748,7 @@ class WhatsAppMessagingService
                 'status' => BookingStatus::CANCELLED,
                 'cancel_reason' => CancelReason::EMERGENCY,
                 'cancelled_at' => now(),
+                'closed_by' => ClosedBy::CLINIC,
             ]))
             ->values();
     }

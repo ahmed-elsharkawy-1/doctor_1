@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\BookingStatus;
 use App\Enums\OnlineBookingBlockReason;
 use App\Enums\WhatsAppOptOutSource;
+use App\Support\PersonKey;
 use Database\Factories\PatientFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -46,6 +47,19 @@ class Patient extends Model
 
     protected static function booted(): void
     {
+        // The product team's anonymous key, set once from the phone and never
+        // changed after: a key in an old reservations file must still find
+        // the patient after a new number or a new APP_KEY.
+        static::saving(function (Patient $patient): void {
+            if ($patient->exists && filled($patient->getOriginal('person_key'))) {
+                $patient->person_key = $patient->getOriginal('person_key');
+
+                return;
+            }
+
+            $patient->person_key ??= PersonKey::for($patient->phone);
+        });
+
         static::created(function (Patient $patient): void {
             if (filled($patient->code)) {
                 return;
