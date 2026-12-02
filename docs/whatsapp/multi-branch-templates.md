@@ -1,6 +1,6 @@
 # WhatsApp templates for multi-branch (ELA-22)
 
-**Status: being created in WhatsApp Manager (2026-11-29). None approved yet.** Keep `CLINIC_WHATSAPP_BRANCH_TEMPLATES` off until all 8 are.
+**Status: all 8 approved by Meta (2026-12-02), and the code sends them always — there is no longer a switch.** They go live with the multi-branch deploy.
 
 This document describes the next version of each patient template once a
 doctor can have several branches. The templates that are live today are in
@@ -394,20 +394,17 @@ has nothing to create in WhatsApp Manager.
 ## Rollout
 
 1. Submit all 8 as UTILITY, `ar`, under the new names above.
-2. The code is already in place (ELA-22, Phase 7a). The new names live in
-   `config/clinic.php` → `messaging.branch_template_names`, behind one
-   switch, `CLINIC_WHATSAPP_BRANCH_TEMPLATES` (default `false`). While it
-   is off, the app sends today's templates with today's values. It already
-   uses the booked branch's address and phone (the branch's, or the clinic's
-   main number), and its "book again" links already open on the same
-   branch. Those are values, not template changes, so they need no approval.
-3. When **all 8** are approved, read each back from the Graph API (name,
-   value count, button order, button URL). Then set
-   `CLINIC_WHATSAPP_BRANCH_TEMPLATES=true` and restart the workers. No
-   seeder run is needed: the switch picks the names.
+2. The code is in place (ELA-22, Phase 7a). The new names live in
+   `config/clinic.php` → `messaging.branch_template_names` and are always
+   sent for these 8 keys. (They sat behind a switch,
+   `CLINIC_WHATSAPP_BRANCH_TEMPLATES`, until Meta approved all 8; the switch
+   was removed on 2026-12-02.)
+3. Before the multi-branch deploy reaches production, read each back from the
+   Graph API (name, value count, button order, button URL). No seeder run is
+   needed: the config picks the names.
 4. Move these texts into `current_templates.md` and mark the old names
    retired.
 
-The switch is all-or-nothing on purpose. If some templates went live with the
+All 8 change together on purpose. If some templates went live with the
 branch line and others without it, the same booking would show its branch in
 one message and not in the next.

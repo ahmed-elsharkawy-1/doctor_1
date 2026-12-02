@@ -19,9 +19,8 @@ use Tests\Concerns\InteractsWithClinic;
 use Tests\TestCase;
 
 /**
- * ELA-22: every message about a booking names its branch (once Meta has
- * approved the new versions), gives the branch's address and phone, and
- * links back to the same branch.
+ * ELA-22: every message about a booking names its branch, gives the
+ * branch's address and phone, and links back to the same branch.
  */
 class BranchMessagesTest extends TestCase
 {
@@ -68,22 +67,14 @@ class BranchMessagesTest extends TestCase
         return app(TemplatePayloadResolver::class)->for($this->template($key), $this->booking, $this->clinic)->body;
     }
 
-    private function branchVersions(bool $on): void
+    public function test_templates_without_a_branch_version_keep_their_own_name(): void
     {
-        config(['clinic.messaging.branch_templates' => $on]);
+        $this->assertSame('appointment_rating_v4', $this->template(M::VISIT_COMPLETED_KEY)->providerName());
+        $this->assertFalse($this->template(M::VISIT_COMPLETED_KEY)->carriesBranch());
     }
 
-    public function test_until_the_new_versions_are_switched_on_nothing_about_the_templates_changes(): void
+    public function test_the_branch_line_lands_where_each_template_has_it(): void
     {
-        $this->assertCount(5, $this->body(M::CONFIRMATION_KEY));
-        $this->assertSame('appointment_booking_confirmation_v4', $this->template(M::CONFIRMATION_KEY)->providerName());
-        $this->assertNotContains('عيادة الترعة', $this->body(M::CONFIRMATION_KEY));
-    }
-
-    public function test_switched_on_the_branch_line_lands_where_each_template_has_it(): void
-    {
-        $this->branchVersions(true);
-
         $this->assertSame('appointment_booking_confirmation_v5', $this->template(M::CONFIRMATION_KEY)->providerName());
 
         // {{5}} branch, {{6}} its address.
@@ -106,7 +97,6 @@ class BranchMessagesTest extends TestCase
 
     public function test_the_waiting_list_messages_name_the_lists_branch(): void
     {
-        $this->branchVersions(true);
         $entry = WaitingListEntry::query()->create([
             'clinic_id' => $this->clinic->id,
             'branch_id' => $this->tura->id,
@@ -127,12 +117,12 @@ class BranchMessagesTest extends TestCase
 
     public function test_the_phone_is_the_branchs_own_else_the_main_booking_number(): void
     {
-        $this->assertSame('+201099999999', $this->body(M::CANCELS_THE_DAY_KEY)[3]);
+        $this->assertSame('+201099999999', $this->body(M::CANCELS_THE_DAY_KEY)[4]);
 
         $this->tura->update(['phone' => null]);
         $this->booking->refresh();
 
-        $this->assertSame('+201000000001', $this->body(M::CANCELS_THE_DAY_KEY)[3]);
+        $this->assertSame('+201000000001', $this->body(M::CANCELS_THE_DAY_KEY)[4]);
     }
 
     public function test_book_again_links_open_on_the_same_branch(): void

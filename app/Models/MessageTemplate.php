@@ -26,25 +26,17 @@ class MessageTemplate extends Model
 
     /**
      * The approved template Meta is asked to send: the multi-branch version
-     * once that switch is on (ELA-22), the one in the table otherwise.
+     * where there is one (ELA-22), the one in the table otherwise.
      */
     public function providerName(): string
     {
-        if (self::usesBranchVersions() && isset(config('clinic.messaging.branch_template_names')[$this->key])) {
-            return config('clinic.messaging.branch_template_names')[$this->key];
-        }
-
-        return $this->provider_template_name ?: $this->key;
+        return config('clinic.messaging.branch_template_names')[$this->key]
+            ?? ($this->provider_template_name ?: $this->key);
     }
 
     /** Whether this template, as sent, carries the branch line. */
     public function carriesBranch(): bool
     {
-        return self::usesBranchVersions() && isset(config('clinic.messaging.branch_template_names')[$this->key]);
-    }
-
-    public static function usesBranchVersions(): bool
-    {
-        return (bool) config('clinic.messaging.branch_templates');
+        return isset(config('clinic.messaging.branch_template_names')[$this->key]);
     }
 }

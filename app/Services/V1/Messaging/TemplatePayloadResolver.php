@@ -179,7 +179,8 @@ class TemplatePayloadResolver
     /**
      * The emergency delay, sent after the times have moved: the booking
      * already carries its new time, and `$minutes` is how far it moved.
-     * {{1}} patient · {{2}} new time · {{3}} old time · {{4}} clinic phone.
+     * {{1}} patient · {{2}} branch · {{3}} new time · {{4}} old time ·
+     * {{5}} branch phone.
      */
     public function forDelay(Booking $booking, Clinic $clinic, int $minutes): TemplatePayload
     {
@@ -194,9 +195,7 @@ class TemplatePayloadResolver
         ];
 
         // {{2}} is the branch in the multi-branch version (ELA-22).
-        if (MessageTemplate::usesBranchVersions()) {
-            array_splice($body, 1, 0, [$this->branchName($clinic, $booking->branch)]);
-        }
+        array_splice($body, 1, 0, [$this->branchName($clinic, $booking->branch)]);
 
         return new TemplatePayload(
             body: $body,

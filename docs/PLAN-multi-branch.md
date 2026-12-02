@@ -373,9 +373,10 @@ branches.
   - `TemplatePayloadResolver` fills in the branch name, address and phone
     (with fallback). The "book again" links preselect the booking's branch;
     Feedback Request uses the last-visited branch.
-  - A new switch, `CLINIC_WHATSAPP_BRANCH_TEMPLATES` (off by default), selects
-    the new names and value lists for all 8 at once. There is no runtime
-    version switch today; a version change is a seeder + resolver deploy.
+  - The new names and value lists for all 8 are sent together
+    (`clinic.messaging.branch_template_names`). They sat behind a switch,
+    `CLINIC_WHATSAPP_BRANCH_TEMPLATES`, until Meta approved all 8
+    (2026-12-02); the switch is gone and they are always sent.
 - Verification command: `php artisan test tests/Feature/Messaging`
 - Files likely touched: `app/Services/V1/Messaging/TemplatePayloadResolver.php`, `database/seeders/MessageTemplateSeeder.php`, `docs/whatsapp/current_templates.md`, `config/clinic.php`
 - Test seams: one payload test per template.
