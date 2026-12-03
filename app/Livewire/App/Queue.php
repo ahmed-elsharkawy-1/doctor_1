@@ -4,6 +4,7 @@ namespace App\Livewire\App;
 
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
+use App\Enums\DayOfWeek;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Services\V1\Booking\BookingService;
@@ -233,7 +234,10 @@ class Queue extends ClinicComponent
      * Whether the shown day is closed to website bookings, or null when there
      * is no switch to show: a clinic without a booking page, an account that
      * cannot manage bookings, or a day the website would not offer anyway —
-     * over, past the patients' window, a holiday or a closed weekday.
+     * before today, past the patients' window, a holiday or a closed weekday.
+     *
+     * Asked for the one day on screen, not the whole window: this runs on
+     * every status tap.
      *
      * @return array{closed: bool}|null
      */
@@ -246,18 +250,26 @@ class Queue extends ClinicComponent
             return null;
         }
 
-        $date = $this->safeDate($this->date)->toDateString();
+        $day = $this->safeDate($this->date);
+        $date = $day->toDateString();
 
-        // The public page's own window, so the switch shows exactly on the
-        // days it could change.
-        $day = collect(app(PatientBookingService::class)->days($clinic))
-            ->first(fn (array $day): bool => $day['date']->toDateString() === $date);
-
-        if ($day === null || ! ($day['is_open'] || $day['is_online_closed'])) {
+        if (! app(PatientBookingService::class)->isWithinPatientWindow($clinic, $date)
+            || ! ($clinic->scheduleFor(DayOfWeek::fromDate($day))?->is_open ?? false)
+            || $clinic->holidays()->whereDate('date', $date)->exists()) {
             return null;
         }
 
-        return ['closed' => $day['is_online_closed']];
+        return ['closed' => app(OnlineClosedDayService::class)->isClosed($clinic, $date)];
+    }
+
+    /**
+     * The date arrives from the query string and from the browser, so it is
+     * put in order once here: the list and the switch then always mean the
+     * same day.
+     */
+    public function updatedDate(): void
+    {
+        $this->date = $this->safeDate($this->date)->toDateString();
     }
 
     private function run(callable $action, string $success): void

@@ -23,32 +23,42 @@ use Illuminate\Support\Collection;
  */
 class OnlineClosedDayService
 {
+    public function __construct(private readonly ClinicDayLock $lock) {}
+
+    /**
+     * Under the clinic-day lock that website holds and bookings re-check this
+     * inside, so a patient part-way through cannot slip a booking or a hold
+     * in alongside the close.
+     */
     public function close(Clinic $clinic, string $date, ?User $by = null): ClinicOnlineClosedDay
     {
         $day = $this->assertNotPast($clinic, $date);
 
-        // A patient part-way through booking this day can no longer finish,
-        // so their claim on a time stops greying it out for the secretary.
-        SlotHold::query()
-            ->where('clinic_id', $clinic->id)
-            ->where('source', BookingSource::PATIENT_WEB)
-            ->whereDate('visit_date', $day)
-            ->delete();
+        return $this->lock->claim($clinic, Carbon::parse($day, $clinic->timezone)->startOfDay(), function () use ($clinic, $day, $by): ClinicOnlineClosedDay {
+            // Matched with whereDate: a date column reads back with a time on
+            // some drivers, so an exact match would miss it.
+            $closed = $clinic->onlineClosedDays()->whereDate('date', $day)->first();
 
-        // Matched with whereDate: a date column reads back with a time on
-        // some drivers, so an exact match would miss it and trip the unique key.
-        $existing = $clinic->onlineClosedDays()->whereDate('date', $day)->first();
+            if ($closed === null) {
+                try {
+                    $closed = $clinic->onlineClosedDays()->create(['date' => $day, 'closed_by' => $by?->id]);
+                } catch (UniqueConstraintViolationException) {
+                    // The app retrying: closed by the other request.
+                    $closed = $clinic->onlineClosedDays()->whereDate('date', $day)->firstOrFail();
+                }
+            }
 
-        if ($existing !== null) {
-            return $existing;
-        }
+            // After the row: a patient part-way through booking this day can
+            // no longer finish, so their claim on a time stops greying it out
+            // for the secretary.
+            SlotHold::query()
+                ->where('clinic_id', $clinic->id)
+                ->where('source', BookingSource::PATIENT_WEB)
+                ->whereDate('visit_date', $day)
+                ->delete();
 
-        try {
-            return $clinic->onlineClosedDays()->create(['date' => $day, 'closed_by' => $by?->id]);
-        } catch (UniqueConstraintViolationException) {
-            // A second tap, or the app retrying: closed by the other request.
-            return $clinic->onlineClosedDays()->whereDate('date', $day)->firstOrFail();
-        }
+            return $closed;
+        });
     }
 
     public function open(Clinic $clinic, string $date): void
