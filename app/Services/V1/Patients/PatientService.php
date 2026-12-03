@@ -9,6 +9,7 @@ use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\Patient;
 use App\Support\PhoneNumber;
+use Illuminate\Database\UniqueConstraintViolationException;
 use InvalidArgumentException;
 
 class PatientService
@@ -108,20 +109,33 @@ class PatientService
         $owner = $this->findByPhone($clinic, $phone);
 
         if ($owner !== null && $owner->id !== $patient->id) {
-            throw ApiException::make(
-                ApiErrorCode::DUPLICATE_PHONE,
-                __('patient.edit.phone_taken', ['name' => $owner->name, 'code' => $owner->code]),
-                details: ['patient_id' => $owner->id, 'name' => $owner->name, 'code' => $owner->code],
-                http: 422,
-            );
+            throw $this->phoneTaken($owner);
         }
 
-        $patient->update([
-            'name' => trim($name),
-            'phone' => $phone->e164,
-        ]);
+        try {
+            $patient->update([
+                'name' => trim($name),
+                'phone' => $phone->e164,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // Taken between the check and the save — another edit, or a
+            // booking that created a patient with this number.
+            $patient->refresh();
+
+            throw $this->phoneTaken($this->findByPhone($clinic, $phone));
+        }
 
         return $patient;
+    }
+
+    private function phoneTaken(?Patient $owner): ApiException
+    {
+        return ApiException::make(
+            ApiErrorCode::DUPLICATE_PHONE,
+            __('patient.edit.phone_taken', ['name' => $owner?->name, 'code' => $owner?->code]),
+            details: ['patient_id' => $owner?->id, 'name' => $owner?->name, 'code' => $owner?->code],
+            http: 422,
+        );
     }
 
     /**
