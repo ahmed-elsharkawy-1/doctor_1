@@ -205,4 +205,63 @@ class PatientLookupTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'INVALID_PHONE_NUMBER');
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | A visit still to come
+    |--------------------------------------------------------------------------
+    */
+
+    public function test_a_patient_with_a_visit_still_to_come_carries_it(): void
+    {
+        $patient = $this->patientWithVisit();
+
+        $upcoming = Booking::factory()
+            ->forClinic($this->clinic)
+            ->selfBooked()
+            ->at(Carbon::parse('2026-08-10 19:30', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id, 'visit_type_id' => $this->followUp->id]);
+
+        $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01012225521'])
+            ->assertOk()
+            ->assertJsonPath('data.upcoming_booking.id', $upcoming->id)
+            ->assertJsonPath('data.upcoming_booking.date.value', '2026-08-10')
+            ->assertJsonPath('data.upcoming_booking.start_time.value', '19:30')
+            ->assertJsonPath('data.upcoming_booking.source.value', 'patient_web')
+            ->assertJsonPath('data.upcoming_booking.visit_type.id', $this->followUp->id);
+    }
+
+    public function test_the_earliest_visit_to_come_is_the_one_named(): void
+    {
+        $patient = $this->patientWithVisit();
+
+        Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse('2026-08-12 10:00', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id]);
+        $first = Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse('2026-08-08 18:00', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id]);
+
+        $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01012225521'])
+            ->assertJsonPath('data.upcoming_booking.id', $first->id);
+    }
+
+    public function test_past_done_and_cancelled_visits_are_not_upcoming(): void
+    {
+        $patient = $this->patientWithVisit();
+
+        Booking::factory()->forClinic($this->clinic)->cancelled()
+            ->at(Carbon::parse('2026-08-10 10:00', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id]);
+
+        $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01012225521'])
+            ->assertOk()
+            ->assertJsonPath('data.upcoming_booking', null);
+    }
+
+    public function test_an_unknown_phone_has_no_upcoming_visit(): void
+    {
+        $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01099999999'])
+            ->assertJsonPath('data.upcoming_booking', null);
+    }
 }

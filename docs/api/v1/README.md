@@ -536,17 +536,27 @@ so it can be called again as the form fills in.
   "last_visit": {
     "date": { "value": "2026-07-02", "display": "2 يوليو 2026" },
     "visit_type": { "id": 4, "name": "إعادة" }
+  },
+  "upcoming_booking": {
+    "id": 88,
+    "date": { "value": "2026-07-10", "display": "10 يوليو 2026" },
+    "start_time": { "value": "19:30", "display": "7:30 م" },
+    "after_midnight": false,
+    "visit_type": { "id": 4, "name": "إعادة" },
+    "source": { "value": "patient_web", "display": "حجز ذاتي" },
+    "status": { "value": "booked", "display": "محجوز" }
   }
 }
 ```
 
-Three flags drive the UI:
+These flags drive the UI:
 
 | Flag | Meaning | What to show |
 |---|---|---|
 | `found` | The phone is already on file | Prefill the name |
 | `name_conflict` | The typed name differs from the stored one | Ask: keep the stored name, or correct it — then send `update_patient_name: true` |
 | `visit_type_mismatch` | A returning patient is being booked under the "new concern" type | The inline warning with "تصحيح" / "تأكيد" |
+| `upcoming_booking` (not null) | The patient already has a visit still to come, often booked on the website before phoning | A warning naming its day, time and source. **Do not block**: the secretary decides whether to book another |
 
 Patients are matched on the **normalised phone only**, never on name — `01012225521`,
 `+201012225521` and `00201012225521` are the same person. A patient belongs to

@@ -94,6 +94,23 @@ class PatientService
     }
 
     /**
+     * The patient's next visit still to come, if they have one — booked here
+     * or on the public page.
+     *
+     * From the clinic day, not the calendar one: at 00:30 Monday's 01:00 is
+     * still to come, and is still Monday's.
+     */
+    public function upcomingBooking(Clinic $clinic, Patient $patient): ?Booking
+    {
+        return $patient->bookings()
+            ->with(['visitType'])
+            ->upcoming($clinic->currentDay())
+            ->orderBy('visit_date')
+            ->orderBy('start_at')
+            ->first();
+    }
+
+    /**
      * The last visit type actually used, ignoring cancellations. Drives the
      * mismatch warning.
      */

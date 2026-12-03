@@ -122,6 +122,20 @@
     <div class="card section">
         <h2>{{ __('app.booking.patient') }}</h2>
 
+        {{-- Already has a visit coming up — often booked on the website before
+             phoning. A warning only: she decides whether to book another. --}}
+        @if ($upcoming !== null)
+            <div class="flash flash-err" data-upcoming-booking>
+                {{ __('app.booking.upcoming_warning', [
+                    'day' => $upcoming->visit_date->locale(app()->getLocale())->dayName,
+                    'date' => $upcoming->visit_date->format('j/n'),
+                    'time' => $upcoming->start_at === null ? __('app.queue.no_time') : \App\Support\Wire::time($upcoming->start_at)['display'],
+                    'source' => $upcoming->source->label(),
+                ]) }}
+                <a href="{{ route('app.queue', ['date' => $upcoming->visit_date->toDateString()]) }}">{{ __('app.booking.upcoming_open') }}</a>
+            </div>
+        @endif
+
         @if ($patientId !== null)
             <div class="chosen">
                 <div>
@@ -166,7 +180,7 @@
 
                 <div class="field">
                     <label for="phone">{{ __('app.booking.phone') }}</label>
-                    <input id="phone" type="text" wire:model="phone" dir="ltr">
+                    <input id="phone" type="text" wire:model.blur="phone" dir="ltr">
                     @error('phone') <div class="err">{{ $message }}</div> @enderror
                 </div>
             </div>
