@@ -93,6 +93,16 @@ class Patient extends Model
         return $this->belongsTo(Clinic::class);
     }
 
+    /**
+     * Every change to the name or phone, newest first.
+     *
+     * @return HasMany<PatientDetailChange, $this>
+     */
+    public function detailChanges(): HasMany
+    {
+        return $this->hasMany(PatientDetailChange::class)->latest('id');
+    }
+
     /** @return HasMany<Booking, $this> */
     public function bookings(): HasMany
     {

@@ -35,6 +35,7 @@ class UpdatePatientController extends V1Controller
             $found,
             (string) $request->validated('name'),
             (string) $request->validated('phone'),
+            $this->user($request),
         );
 
         $found->refresh();
