@@ -64,4 +64,17 @@ return [
         ],
         'stopped_reply' => 'WhatsApp messages to your number are stopped ✅ You will not get confirmations or reminders any more. To turn them back on, contact the clinic.',
     ],
+
+    // Correcting a patient's name and phone from their page.
+    'edit' => [
+        'open' => 'Edit name or phone',
+        'name' => 'Name',
+        'phone' => 'Mobile number',
+        'save' => 'Save',
+        'cancel' => 'Cancel',
+        'saved' => 'Patient details saved',
+        'phone_taken' => 'This number already belongs to :name (:code)',
+        'name_required' => 'Enter the patient\'s name',
+        'phone_required' => 'Enter the mobile number',
+    ],
 ];

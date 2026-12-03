@@ -1768,6 +1768,51 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    put:
+      tags: [Patients]
+      summary: Correct a patient's name and phone
+      description: |
+        Saves both fields. The answer is the whole patient file, the same as
+        `GET /patients/{patient}`.
+
+        Patients are matched on their phone, so a number that already belongs
+        to another patient at this clinic is refused with `DUPLICATE_PHONE`;
+        `details` names that patient (`patient_id`, `name`, `code`). The two
+        files are never merged. The code, the visit history and WhatsApp
+        consent stay with the patient. Needs the `bookings.manage` ability
+        (doctor and secretary).
+      operationId: updatePatient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, phone]
+              properties:
+                name: { type: string, maxLength: 255, example: "منى أحمد" }
+                phone: { type: string, maxLength: 32, example: "01098765432" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/PatientFile" }
+        "404":
+          description: "`PATIENT_NOT_FOUND`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422":
+          description: "Validation failed, `INVALID_PHONE_NUMBER`, or `DUPLICATE_PHONE`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
   /patients/{patient}/online-booking:
     parameters:

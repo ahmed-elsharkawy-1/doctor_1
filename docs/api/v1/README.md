@@ -945,6 +945,20 @@ Where to show it:
   calendar, booking details), on `POST /patients/lookup`'s `patient`, and on
   search results — show a small "ممنوع من الحجز أونلاين" badge.
 
+#### `PUT /patients/{id}`
+
+Corrects the patient's name and phone from their page. Send both:
+
+```json
+{ "name": "منى أحمد", "phone": "01098765432" }
+```
+
+Answers with the whole patient file, the same as `GET /patients/{id}`. A phone
+that already belongs to another patient at this clinic is refused with
+`DUPLICATE_PHONE` (422); `details` has that patient's `patient_id`, `name` and
+`code`, and the message names them. The two files are never merged. Needs
+`bookings.manage`.
+
 #### `POST /patients/{id}/online-booking`
 
 ```json
@@ -1118,6 +1132,7 @@ listing the valid values.
 | `BOOKING_NOT_FOUND` | 404 |
 | `BOOKING_NOT_EDITABLE` | 400 |
 | `INVALID_PHONE_NUMBER` | 422 |
+| `DUPLICATE_PHONE` | 422 |
 | `INVALID_STATUS_TRANSITION` | 409 |
 | `BOOKING_NOT_CANCELLABLE` | 400 |
 | `BOOKING_NOT_CONFIRMABLE` | 409 |
