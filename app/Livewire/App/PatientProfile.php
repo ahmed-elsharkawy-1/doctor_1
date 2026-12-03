@@ -10,6 +10,7 @@ use App\Services\Results\V1\Patients\OnlineBookingStatusResult;
 use App\Services\Results\V1\Patients\WhatsAppConsentResult;
 use App\Services\V1\Patients\OnlineBookingService;
 use App\Services\V1\Patients\PatientSearchService;
+use App\Services\V1\Patients\PatientService;
 use App\Services\V1\Patients\WhatsAppConsentService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
@@ -28,6 +29,13 @@ class PatientProfile extends ClinicComponent
     public ?string $notice = null;
 
     public bool $failed = false;
+
+    /** The name and phone form, open only while the secretary edits. */
+    public bool $editing = false;
+
+    public string $name = '';
+
+    public string $phone = '';
 
     public function mount(int $patient): void
     {
@@ -52,9 +60,58 @@ class PatientProfile extends ClinicComponent
             'canSeePrices' => auth()->user()?->hasAbility('prices.view') ?? false,
             // The same reading the API returns, so the two never disagree.
             'onlineBooking' => (new OnlineBookingStatusResult($patient, app(OnlineBookingService::class)))->toArray(),
+            'canEdit' => auth()->user()?->hasAbility('bookings.manage') ?? false,
             'canSwitchOnlineBooking' => auth()->user()?->hasAbility('bookings.manage') ?? false,
             'whatsApp' => (new WhatsAppConsentResult($patient))->toArray(),
         ])->title($patient->name);
+    }
+
+    public function startEditing(): void
+    {
+        $this->requireAbility('bookings.manage');
+
+        $patient = $this->patient();
+        $this->name = $patient->name;
+        $this->phone = (string) $patient->phone;
+        $this->editing = true;
+        $this->resetErrorBag();
+    }
+
+    public function cancelEditing(): void
+    {
+        $this->editing = false;
+        $this->resetErrorBag();
+    }
+
+    /**
+     * Saves the corrected name and phone. A number that is already another
+     * patient's is refused under the phone field, naming whose it is.
+     */
+    public function saveDetails(): void
+    {
+        $this->requireAbility('bookings.manage');
+
+        $this->name = trim($this->name);
+
+        $this->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'phone' => ['required', 'string', 'max:32'],
+        ], [
+            'name.required' => __('patient.edit.name_required'),
+            'phone.required' => __('patient.edit.phone_required'),
+        ]);
+
+        try {
+            app(PatientService::class)->updateDetails($this->clinic(), $this->patient(), $this->name, $this->phone);
+        } catch (ApiException $e) {
+            $this->addError('phone', $e->getMessage());
+
+            return;
+        }
+
+        $this->editing = false;
+        $this->notice = __('patient.edit.saved');
+        $this->failed = false;
     }
 
     /** Stops every WhatsApp message to the patient, until turned back on here. */
