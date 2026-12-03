@@ -77,12 +77,24 @@ class TrackingDelayNoticeTest extends TestCase
         $this->get($mine->trackingUrl())
             ->assertOk()
             ->assertSee(__('booking.tracking.delay_title'))
-            ->assertSee(DelayLabel::for(30))
             ->assertSeeInOrder([
                 __('booking.tracking.delay_previous'), '10:00 '.__('booking.tracking.am'),
                 __('booking.tracking.delay_expected'), '10:30 '.__('booking.tracking.am'),
             ])
             ->assertSee(__('booking.tracking.delay_note'));
+    }
+
+    public function test_the_notice_names_times_never_a_length_of_delay(): void
+    {
+        // Patients read «تأخير ساعتين» as "two hours to go", so only the
+        // booked time and the expected one are shown.
+        $mine = $this->lateBy(120);
+
+        $this->get($mine->trackingUrl())
+            ->assertOk()
+            ->assertSee(__('booking.tracking.delay_title'))
+            ->assertDontSee(DelayLabel::for(90))
+            ->assertSee(__('booking.tracking.delay_expected'));
     }
 
     public function test_a_patient_in_the_clinic_sees_the_estimate_without_the_margin(): void
@@ -96,7 +108,6 @@ class TrackingDelayNoticeTest extends TestCase
         // Gap 60, nothing taken off: expected 11:00.
         $this->get($mine->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(60))
             ->assertSeeInOrder([__('booking.tracking.delay_expected'), '11:00 '.__('booking.tracking.am')]);
     }
 
@@ -136,7 +147,6 @@ class TrackingDelayNoticeTest extends TestCase
         // Estimate 12:20, gap 60 − 30 = 30: 11:50 has gone, so it says 12:00.
         $this->get($mine->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(40))
             ->assertSeeInOrder([__('booking.tracking.delay_expected'), '12:00 '.__('booking.tracking.pm')])
             ->assertSee(__('booking.tracking.delay_note'));
     }
@@ -150,7 +160,6 @@ class TrackingDelayNoticeTest extends TestCase
         // Estimate 12:23, gap 63 − 30 = 33, rounded 35: 11:55 has gone.
         $this->get($mine->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(45))
             ->assertSeeInOrder([__('booking.tracking.delay_expected'), '12:05 '.__('booking.tracking.pm')]);
     }
 
@@ -412,7 +421,6 @@ class TrackingDelayNoticeTest extends TestCase
         // 50 − 30 = 20: shown, expected 09:20.
         $this->get($this->lateBy(50)->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(20))
             ->assertSee('9:20 '.__('booking.tracking.am'));
     }
 
@@ -420,8 +428,7 @@ class TrackingDelayNoticeTest extends TestCase
     {
         // 48 − 30 = 18 → 20, shown.
         $this->get($this->lateBy(48)->trackingUrl())
-            ->assertOk()
-            ->assertSee(DelayLabel::for(20));
+            ->assertOk();
     }
 
     public function test_rounding_down_can_drop_it_under_the_threshold(): void
@@ -438,7 +445,6 @@ class TrackingDelayNoticeTest extends TestCase
         // 130 − 30 = 100: "ساعة و40 دقيقة", never "100 دقيقة".
         $this->get($this->lateBy(130)->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(100))
             ->assertDontSee(__('messages.minutes', ['count' => 100]));
     }
 
@@ -452,7 +458,6 @@ class TrackingDelayNoticeTest extends TestCase
         // 45 − 10 = 35, more than 5: expected 09:35.
         $this->get($this->lateBy(45)->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(35))
             ->assertSee('9:35 '.__('booking.tracking.am'));
     }
 
