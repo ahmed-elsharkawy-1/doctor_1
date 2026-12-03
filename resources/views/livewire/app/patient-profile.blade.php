@@ -187,6 +187,49 @@
         @endif
     </div>
 
+    {{-- Every change to the name or phone, newest first. Shown only once
+         there is one. --}}
+    @if ($changes->isNotEmpty())
+        <div class="card" style="padding:1rem;margin-bottom:0.85rem" data-detail-changes>
+            <h2 style="font-size:0.85rem;color:var(--muted);margin:0 0 0.75rem">
+                {{ __('patient.changes.title') }}
+            </h2>
+
+            @foreach ($changes as $change)
+                <div class="visit" wire:key="change-{{ $change->id }}">
+                    <span>
+                        @if ($change->new_name !== null)
+                            <div>
+                                <span class="meta">{{ __('patient.changes.name') }}:</span>
+                                <span style="text-decoration:line-through;color:var(--muted)">{{ $change->old_name }}</span>
+                                ←
+                                <strong>{{ $change->new_name }}</strong>
+                            </div>
+                        @endif
+                        @if ($change->new_phone !== null)
+                            <div>
+                                <span class="meta">{{ __('patient.changes.phone') }}:</span>
+                                <span dir="ltr" style="text-decoration:line-through;color:var(--muted)">{{ $change->old_phone }}</span>
+                                ←
+                                <strong dir="ltr">{{ $change->new_phone }}</strong>
+                            </div>
+                        @endif
+                    </span>
+
+                    <span class="meta" style="text-align:end">
+                        {{ $change->created_at->timezone($patient->clinic->timezone)->format('Y-m-d') }}
+                        · {{ $clock($change->created_at->timezone($patient->clinic->timezone)) }}
+                        <br>
+                        {{ $change->source->label() }}
+                        @if ($change->changedBy !== null)
+                            · {{ __('patient.changes.by', ['name' => $change->changedBy->name]) }}
+                        @endif
+                    </span>
+                </div>
+            @endforeach
+        </div>
+    @endif
+
     <div class="card" style="padding:1rem">
         <h2 style="font-size:0.85rem;color:var(--muted);margin:0 0 0.75rem">
             {{ __('app.patients.history') }}

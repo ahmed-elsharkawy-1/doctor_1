@@ -957,6 +957,9 @@ Every change is kept in `patient_detail_changes`: the old and new name and
 phone, who changed them, and where (`patient_page`, or `booking` when the
 secretary confirms a corrected name with `update_patient_name`). A side that
 did not change is null, and a save that changes nothing writes no row.
+`GET /patients/{id}` (and this endpoint's answer) lists them as
+`detail_changes`, newest first, each with `source`, `changed_by` and
+`changed_at`. Show them on the patient's page.
 
 #### `POST /patients/{id}/online-booking`
 

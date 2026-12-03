@@ -10,4 +10,9 @@ enum PatientDetailChangeSource: string
 
     /** The secretary confirmed a corrected name while booking. */
     case BOOKING = 'booking';
+
+    public function label(): string
+    {
+        return __('patient.changes.source.'.$this->value);
+    }
 }

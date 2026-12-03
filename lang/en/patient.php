@@ -74,4 +74,16 @@ return [
         'name_required' => 'Enter the patient\'s name',
         'phone_required' => 'Enter the mobile number',
     ],
+
+    // The history of name and phone changes, on the patient's page.
+    'changes' => [
+        'title' => 'Name and phone changes',
+        'name' => 'Name',
+        'phone' => 'Phone',
+        'by' => 'by :name',
+        'source' => [
+            'patient_page' => 'From the patient page',
+            'booking' => 'While booking',
+        ],
+    ],
 ];
