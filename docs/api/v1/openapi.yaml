@@ -2881,6 +2881,28 @@ components:
               description: Bookings the clinic made, any status.
         online_booking: { $ref: "#/components/schemas/OnlineBookingStatus" }
         whatsapp: { $ref: "#/components/schemas/WhatsAppConsent" }
+        detail_changes:
+          type: array
+          description: |
+            Every change to the name or phone, newest first. A side that did
+            not change is null (`old_name`/`new_name`, or `old_phone`/`new_phone`).
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              old_name: { type: [string, "null"] }
+              new_name: { type: [string, "null"] }
+              old_phone: { oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }] }
+              new_phone: { oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }] }
+              source:
+                allOf: [{ $ref: "#/components/schemas/Display" }]
+                description: "`patient_page`, or `booking` when a corrected name was confirmed while booking"
+              changed_by:
+                type: [object, "null"]
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+              changed_at: { $ref: "#/components/schemas/Display" }
         visits:
           type: array
           description: Newest first, cancellations and no-shows included.

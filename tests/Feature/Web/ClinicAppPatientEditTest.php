@@ -89,4 +89,23 @@ class ClinicAppPatientEditTest extends TestCase
             ->call('saveDetails')
             ->assertHasErrors(['name' => 'required']);
     }
+
+    public function test_the_page_lists_each_change_with_who_made_it(): void
+    {
+        $this->actingAs($this->secretary);
+
+        Livewire::test(PatientProfile::class, ['patient' => $this->patient->id])
+            ->assertDontSeeHtml('data-detail-changes')
+            ->call('startEditing')
+            ->set('name', 'منى أحمد')
+            ->set('phone', '01098765432')
+            ->call('saveDetails')
+            ->assertSeeHtml('data-detail-changes')
+            ->assertSee(__('patient.changes.title'))
+            // The old number now shows only in the history.
+            ->assertSee('+201012225521')
+            ->assertSee('+201098765432')
+            ->assertSee(__('patient.changes.source.patient_page'))
+            ->assertSee(__('patient.changes.by', ['name' => $this->secretary->name]));
+    }
 }
