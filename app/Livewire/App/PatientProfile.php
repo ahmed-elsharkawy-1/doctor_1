@@ -64,6 +64,8 @@ class PatientProfile extends ClinicComponent
             'canEdit' => auth()->user()?->hasAbility('bookings.manage') ?? false,
             'canSwitchOnlineBooking' => auth()->user()?->hasAbility('bookings.manage') ?? false,
             'whatsApp' => (new WhatsAppConsentResult($patient))->toArray(),
+            // Newest first, with who made each one.
+            'changes' => $patient->detailChanges()->with('changedBy:id,name')->get(),
         ])->title($patient->name);
     }
 

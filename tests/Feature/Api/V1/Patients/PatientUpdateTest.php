@@ -220,4 +220,20 @@ class PatientUpdateTest extends TestCase
         $this->assertSame(PatientDetailChangeSource::BOOKING, $change->source);
         $this->assertSame($this->secretary->id, $change->changed_by);
     }
+
+    public function test_the_patient_file_carries_the_changes(): void
+    {
+        $this->update(['name' => 'منى أحمد', 'phone' => '01098765432'])
+            ->assertOk()
+            ->assertJsonPath('data.detail_changes.0.old_name', 'منى')
+            ->assertJsonPath('data.detail_changes.0.new_name', 'منى أحمد')
+            ->assertJsonPath('data.detail_changes.0.old_phone.value', '+201012225521')
+            ->assertJsonPath('data.detail_changes.0.new_phone.value', '+201098765432')
+            ->assertJsonPath('data.detail_changes.0.source.value', 'patient_page')
+            ->assertJsonPath('data.detail_changes.0.changed_by.id', $this->secretary->id);
+
+        $this->getJson(route('api.v1.patients.show', $this->patient))
+            ->assertOk()
+            ->assertJsonCount(1, 'data.detail_changes');
+    }
 }
