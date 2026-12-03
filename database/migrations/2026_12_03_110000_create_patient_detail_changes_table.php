@@ -26,7 +26,8 @@ return new class extends Migration
             $table->foreignId('changed_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
 
-            $table->index(['patient_id', 'created_at']);
+            // Matches Patient::detailChanges(): one patient's rows, newest id first.
+            $table->index(['patient_id', 'id']);
         });
     }
 

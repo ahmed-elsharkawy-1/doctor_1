@@ -209,9 +209,9 @@
                         @if ($change->new_phone !== null)
                             <div>
                                 <span class="meta">{{ __('patient.changes.phone') }}:</span>
-                                <span dir="ltr" style="text-decoration:line-through;color:var(--muted)">{{ $change->old_phone }}</span>
+                                <span dir="ltr" style="text-decoration:line-through;color:var(--muted)">{{ \App\Support\PhoneNumber::tryParse($change->old_phone)?->national() ?? $change->old_phone }}</span>
                                 ←
-                                <strong dir="ltr">{{ $change->new_phone }}</strong>
+                                <strong dir="ltr">{{ \App\Support\PhoneNumber::tryParse($change->new_phone)?->national() ?? $change->new_phone }}</strong>
                             </div>
                         @endif
                     </span>
