@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\Booking\ReleaseSlotHoldController;
 use App\Http\Controllers\Api\V1\Booking\ShowBookingController;
 use App\Http\Controllers\Api\V1\Booking\SlotsController;
 use App\Http\Controllers\Api\V1\Booking\UpdateBookingController;
+use App\Http\Controllers\Api\V1\Booking\UpdateOnlineClosedDayController;
 use App\Http\Controllers\Api\V1\HomeController;
 use App\Http\Controllers\Api\V1\Messaging\CreateBroadcastController;
 use App\Http\Controllers\Api\V1\Messaging\ListMessageTemplatesController;
@@ -155,6 +156,12 @@ Route::middleware(['auth:sanctum', 'clinic'])->group(function (): void {
                 ->whereNumber('booking')
                 ->name('api.v1.bookings.message');
         });
+
+        // Closes one day to the public booking page, or opens it again. The
+        // clinic still books it; `online_booking_closed` on the calendar.
+        Route::put('online-closed-days/{date}', UpdateOnlineClosedDayController::class)
+            ->where('date', '\d{4}-\d{2}-\d{2}')
+            ->name('api.v1.online-closed-days.update');
 
         Route::get('message-templates', ListMessageTemplatesController::class)
             ->name('api.v1.message-templates.index');

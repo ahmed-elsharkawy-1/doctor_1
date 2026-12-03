@@ -131,6 +131,8 @@
                                         @if (! $day['is_open'])
                                             @if ($day['is_holiday'])
                                                 {{ __('booking.self_booking.holiday') }}
+                                            @elseif ($day['is_online_closed'] ?? false)
+                                                {{ __('booking.self_booking.online_closed_overview') }}
                                             @elseif ($day['opens_on'] ?? null)
                                                 {{-- Her hours that day, then when it opens. --}}
                                                 @foreach ($day['hours'] ?? [] as $range)
@@ -351,6 +353,8 @@
                                                  already says these are days. --}}
                                             @if ($day['is_holiday'])
                                                 {{ __('booking.self_booking.holiday') }}
+                                            @elseif ($day['is_online_closed'] ?? false)
+                                                {{ __('booking.self_booking.online_closed_short') }}
                                             @elseif ($day['opens_on'] ?? null)
                                                 {{ __('booking.self_booking.opens_short') }}
                                             @else
@@ -419,7 +423,11 @@
                             </div>
                         @elseif ($availability === null || ! $availability->isOpen || $availability->availableCount() === 0)
                             <div class="note note-plain">
-                                {{ $availability?->closedReason?->label() ?? __('booking.self_booking.no_slots_day') }}
+                                @if (collect($days)->first(fn ($day) => $day['date']->toDateString() === $date)['is_online_closed'] ?? false)
+                                    {{ __('booking.self_booking.online_closed') }}
+                                @else
+                                    {{ $availability?->closedReason?->label() ?? __('booking.self_booking.no_slots_day') }}
+                                @endif
                             </div>
                         @else
                             @php

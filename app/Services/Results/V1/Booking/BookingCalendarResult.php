@@ -45,6 +45,8 @@ final class BookingCalendarResult extends ServiceResult
             'day_number' => (int) $date->format('j'),
             'is_open' => $day['is_open'],
             'is_holiday' => $day['is_holiday'],
+            // Closed to the public booking page only; the clinic still books it.
+            'online_booking_closed' => $day['online_booking_closed'] ?? false,
             'is_today' => $day['is_today'],
             'counts' => $day['counts'],
         ];
