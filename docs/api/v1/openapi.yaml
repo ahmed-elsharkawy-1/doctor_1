@@ -2492,7 +2492,8 @@ components:
           type: [object, "null"]
           description: |
             The patient's earliest visit still to come: `booked`, and today
-            or later, but not a time today that has already passed. A patient
+            or later, but not a time today that has already passed, nor a
+            time-less emergency today. A patient
             already in the clinic (`arrived`) is not counted. Covers bookings
             by the clinic and by the patient. Show a warning; booking another
             is still allowed. When `after_midnight` is true, the time is in

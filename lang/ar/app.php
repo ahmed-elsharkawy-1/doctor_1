@@ -234,6 +234,7 @@ return [
         'new_patient' => 'مريض جديد',
         'change_patient' => 'تغيير المريض',
         'upcoming_warning' => 'تنبيه: هذا المريض له حجز لم يأتِ موعده بعد، يوم :day :date الساعة :time (:source). يمكنك إكمال الحجز إذا كان المطلوب حجزًا آخر.',
+        'upcoming_warning_no_time' => 'تنبيه: هذا المريض له حجز لم يأتِ موعده بعد، يوم :day :date (:source). يمكنك إكمال الحجز إذا كان المطلوب حجزًا آخر.',
         'upcoming_open' => 'عرض الحجز',
         'patient_name' => 'الاسم',
         'phone' => 'الموبايل',
