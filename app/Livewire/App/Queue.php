@@ -7,6 +7,7 @@ use App\Enums\CancelReason;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Services\V1\Booking\BookingService;
+use App\Services\V1\Booking\OnlineClosedDayService;
 use App\Services\V1\Queue\AttendanceConfirmationService;
 use App\Services\V1\Queue\BookingStatusService;
 use App\Services\V1\Queue\QueuePosition;
@@ -69,6 +70,7 @@ class Queue extends ClinicComponent
             'isToday' => $this->isToday(),
             'matches' => $this->matches(),
             'searching' => $this->searchTerm() !== null,
+            'onlineSwitch' => $this->onlineSwitch(),
         ])->title(__('app.queue.title'));
     }
 
@@ -200,6 +202,50 @@ class Queue extends ClinicComponent
             ['name' => $name ?: __('app.queue.a_patient')],
         );
         $this->failed = false;
+    }
+
+    /**
+     * Closes the shown day to bookings from the public page. The secretary
+     * still books it here; bookings already on it stay.
+     */
+    public function closeOnline(): void
+    {
+        $this->requireAbility('bookings.manage');
+
+        $this->run(
+            fn () => app(OnlineClosedDayService::class)->close($this->clinic(), $this->date, auth()->user()),
+            __('booking.online_closed.closed_ok'),
+        );
+    }
+
+    public function openOnline(): void
+    {
+        $this->requireAbility('bookings.manage');
+
+        $this->run(
+            fn () => app(OnlineClosedDayService::class)->open($this->clinic(), $this->date),
+            __('booking.online_closed.opened_ok'),
+        );
+    }
+
+    /**
+     * Whether the shown day is closed to website bookings, or null when there
+     * is no switch to show: a clinic without a booking page, a day already
+     * over, or an account that cannot manage bookings.
+     *
+     * @return array{closed: bool}|null
+     */
+    private function onlineSwitch(): ?array
+    {
+        $clinic = $this->clinic();
+
+        if (! $clinic->allowsSelfBooking()
+            || $this->date < $clinic->currentDay()->toDateString()
+            || ! (auth()->user()?->hasAbility('bookings.manage') ?? false)) {
+            return null;
+        }
+
+        return ['closed' => app(OnlineClosedDayService::class)->isClosed($clinic, $this->date)];
     }
 
     private function run(callable $action, string $success): void
