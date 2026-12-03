@@ -9,6 +9,7 @@ use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\Patient;
 use App\Support\PhoneNumber;
+use Illuminate\Support\Carbon;
 use InvalidArgumentException;
 
 class PatientService
@@ -105,6 +106,32 @@ class PatientService
         return $patient->bookings()
             ->with(['visitType'])
             ->upcoming($clinic->currentDay())
+            ->orderBy('visit_date')
+            ->orderBy('start_at')
+            ->first();
+    }
+
+    /**
+     * The visit the secretary is warned about before booking another: still
+     * booked, and not yet begun.
+     *
+     * Narrower than upcomingBooking(): a patient already in the clinic, or a
+     * slot earlier today nobody closed, is not a visit "still to come" — the
+     * warning there would only be noise. Times are the clinic's wall clock.
+     */
+    public function visitStillToCome(Clinic $clinic, Patient $patient): ?Booking
+    {
+        $today = $clinic->currentDay()->toDateString();
+        $now = Carbon::now($clinic->timezone)->format('Y-m-d H:i:s');
+
+        return $patient->bookings()
+            ->with(['visitType'])
+            ->where('status', BookingStatus::BOOKED)
+            ->whereDate('visit_date', '>=', $today)
+            ->where(fn ($query) => $query
+                ->whereDate('visit_date', '>', $today)
+                ->orWhereNull('start_at')
+                ->orWhere('start_at', '>=', $now))
             ->orderBy('visit_date')
             ->orderBy('start_at')
             ->first();

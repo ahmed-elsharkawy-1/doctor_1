@@ -546,6 +546,24 @@ class ClinicAppNewBookingTest extends TestCase
         $this->assertSame(2, $patient->bookings()->count());
     }
 
+    public function test_a_visit_after_midnight_says_so(): void
+    {
+        $patient = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521']);
+        Booking::factory()->forClinic($this->clinic)
+            ->create([
+                'patient_id' => $patient->id,
+                'visit_date' => '2026-09-03',
+                'start_at' => '2026-09-04 01:00:00',
+                'end_at' => '2026-09-04 01:20:00',
+            ]);
+        $this->actingAs($this->secretary);
+
+        Livewire::test(NewBooking::class)
+            ->call('selectPatient', $patient->id)
+            ->assertSeeHtml('data-upcoming-booking')
+            ->assertSee(__('schedule.after_midnight'));
+    }
+
     public function test_no_warning_for_a_patient_with_nothing_to_come(): void
     {
         $patient = Patient::factory()->create(['clinic_id' => $this->clinic->id]);

@@ -125,13 +125,14 @@
         {{-- Already has a visit coming up — often booked on the website before
              phoning. A warning only: she decides whether to book another. --}}
         @if ($upcoming !== null)
-            <div class="flash flash-err" data-upcoming-booking>
+            <div class="flash flash-warn" data-upcoming-booking>
                 {{ __('app.booking.upcoming_warning', [
                     'day' => $upcoming->visit_date->locale(app()->getLocale())->dayName,
                     'date' => $upcoming->visit_date->format('j/n'),
                     'time' => $upcoming->start_at === null ? __('app.queue.no_time') : \App\Support\Wire::time($upcoming->start_at)['display'],
                     'source' => $upcoming->source->label(),
                 ]) }}
+                <x-after-midnight :show="$upcoming->startsAfterMidnight()" />
                 <a href="{{ route('app.queue', ['date' => $upcoming->visit_date->toDateString()]) }}">{{ __('app.booking.upcoming_open') }}</a>
             </div>
         @endif

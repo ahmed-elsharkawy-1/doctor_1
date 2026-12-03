@@ -35,7 +35,7 @@ class PatientLookupService
             mismatchWarning: $this->hasVisitTypeMismatch($clinic, $patient, $visitTypeId),
             // A warning, never a refusal: a second booking can be what the
             // patient wants. The secretary decides.
-            upcomingBooking: $this->patients->upcomingBooking($clinic, $patient),
+            upcomingBooking: $this->patients->visitStillToCome($clinic, $patient),
         );
     }
 
