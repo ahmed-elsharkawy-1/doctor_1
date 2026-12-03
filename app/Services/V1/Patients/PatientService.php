@@ -170,10 +170,14 @@ class PatientService
 
     private function phoneTaken(?Patient $owner): ApiException
     {
+        // Named when we can find who has it; a race that lost track of
+        // them still refuses, just without a name to give.
         return ApiException::make(
             ApiErrorCode::DUPLICATE_PHONE,
-            __('patient.edit.phone_taken', ['name' => $owner?->name, 'code' => $owner?->code]),
-            details: ['patient_id' => $owner?->id, 'name' => $owner?->name, 'code' => $owner?->code],
+            $owner === null
+                ? __('patient.edit.phone_taken_unknown')
+                : __('patient.edit.phone_taken', ['name' => $owner->name, 'code' => $owner->code]),
+            details: $owner === null ? null : ['patient_id' => $owner->id, 'name' => $owner->name, 'code' => $owner->code],
             http: 422,
         );
     }

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\App;
 
+use App\Enums\ApiErrorCode;
 use App\Enums\WhatsAppOptOutSource;
 use App\Exceptions\ApiException;
 use App\Http\Requests\Api\V1\Patients\UpdatePatientRequest;
@@ -104,7 +105,14 @@ class PatientProfile extends ClinicComponent
         try {
             app(PatientService::class)->updateDetails($this->clinic(), $this->patient(), $this->name, $this->phone, auth()->user());
         } catch (ApiException $e) {
-            $this->addError('phone', $e->getMessage());
+            // The two phone refusals go under the phone field; anything else
+            // is not about either field, so it is a notice for the page.
+            if (in_array($e->errorCode, [ApiErrorCode::DUPLICATE_PHONE, ApiErrorCode::INVALID_PHONE_NUMBER], true)) {
+                $this->addError('phone', $e->getMessage());
+            } else {
+                $this->notice = $e->getMessage();
+                $this->failed = true;
+            }
 
             return;
         }

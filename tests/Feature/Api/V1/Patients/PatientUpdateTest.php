@@ -105,7 +105,8 @@ class PatientUpdateTest extends TestCase
 
         $this->update(['name' => 'منى', 'phone' => '01098765432'])
             ->assertStatus(422)
-            ->assertJsonPath('error.code', 'DUPLICATE_PHONE');
+            ->assertJsonPath('error.code', 'DUPLICATE_PHONE')
+            ->assertJsonPath('message', __('patient.edit.phone_taken_unknown'));
 
         // The other patient is not named here: the test can only add them
         // inside this save's transaction, so the rollback takes them too. A
