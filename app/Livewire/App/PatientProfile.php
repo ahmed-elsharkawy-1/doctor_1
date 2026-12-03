@@ -100,7 +100,7 @@ class PatientProfile extends ClinicComponent
         ]);
 
         try {
-            app(PatientService::class)->updateDetails($this->clinic(), $this->patient(), $this->name, $this->phone);
+            app(PatientService::class)->updateDetails($this->clinic(), $this->patient(), $this->name, $this->phone, auth()->user());
         } catch (ApiException $e) {
             $this->addError('phone', $e->getMessage());
 
