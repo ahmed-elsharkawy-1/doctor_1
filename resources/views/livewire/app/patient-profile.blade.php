@@ -54,8 +54,34 @@
             </div>
         </div>
 
-        <a class="btn btn-sm" href="{{ route('app.patients') }}">{{ __('app.patients.back') }}</a>
+        <span style="display:flex;gap:0.5rem">
+            @if ($canEdit && ! $editing)
+                <button type="button" class="btn btn-sm" wire:click="startEditing">{{ __('patient.edit.open') }}</button>
+            @endif
+            <a class="btn btn-sm" href="{{ route('app.patients') }}">{{ __('app.patients.back') }}</a>
+        </span>
     </div>
+
+    @if ($editing)
+        <form class="card" style="padding:1rem;margin-bottom:0.85rem" wire:submit="saveDetails" data-patient-edit>
+            <div class="field">
+                <label for="patient-name">{{ __('patient.edit.name') }}</label>
+                <input id="patient-name" type="text" wire:model="name" autocomplete="off">
+                @error('name') <div class="err">{{ $message }}</div> @enderror
+            </div>
+
+            <div class="field">
+                <label for="patient-phone">{{ __('patient.edit.phone') }}</label>
+                <input id="patient-phone" type="text" inputmode="tel" wire:model="phone" dir="ltr" autocomplete="off">
+                @error('phone') <div class="err">{{ $message }}</div> @enderror
+            </div>
+
+            <div style="display:flex;gap:0.5rem">
+                <button type="submit" class="btn btn-sm btn-primary">{{ __('patient.edit.save') }}</button>
+                <button type="button" class="btn btn-sm" wire:click="cancelEditing">{{ __('patient.edit.cancel') }}</button>
+            </div>
+        </form>
+    @endif
 
     <div class="tiles">
         <div class="card tile">

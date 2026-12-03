@@ -94,6 +94,37 @@ class PatientService
     }
 
     /**
+     * Corrects a patient's name and phone from their page.
+     *
+     * The phone is what we match patients on, so a number that already
+     * belongs to someone else at this clinic is refused rather than merged:
+     * two files joined by mistake cannot be pulled apart again. The ID code,
+     * the person key and the visit history stay with the patient.
+     */
+    public function updateDetails(Clinic $clinic, Patient $patient, string $name, string $phoneInput): Patient
+    {
+        $phone = $this->parsePhone($clinic, $phoneInput);
+
+        $owner = $this->findByPhone($clinic, $phone);
+
+        if ($owner !== null && $owner->id !== $patient->id) {
+            throw ApiException::make(
+                ApiErrorCode::DUPLICATE_PHONE,
+                __('patient.edit.phone_taken', ['name' => $owner->name, 'code' => $owner->code]),
+                details: ['patient_id' => $owner->id, 'name' => $owner->name, 'code' => $owner->code],
+                http: 422,
+            );
+        }
+
+        $patient->update([
+            'name' => trim($name),
+            'phone' => $phone->e164,
+        ]);
+
+        return $patient;
+    }
+
+    /**
      * The last visit type actually used, ignoring cancellations. Drives the
      * mismatch warning.
      */
