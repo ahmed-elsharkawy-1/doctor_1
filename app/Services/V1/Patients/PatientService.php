@@ -128,9 +128,11 @@ class PatientService
             ->with(['visitType'])
             ->where('status', BookingStatus::BOOKED)
             ->whereDate('visit_date', '>=', $today)
+            // A later day; or today with a time still ahead. A row with no
+            // time today is an emergency already seen or on its way, not a
+            // visit to come.
             ->where(fn ($query) => $query
                 ->whereDate('visit_date', '>', $today)
-                ->orWhereNull('start_at')
                 ->orWhere('start_at', '>=', $now))
             ->orderBy('visit_date')
             ->orderBy('start_at')

@@ -234,6 +234,7 @@ return [
         'new_patient' => 'New patient',
         'change_patient' => 'Change patient',
         'upcoming_warning' => 'Heads up: this patient already has a visit coming up on :day :date at :time (:source). You can still book another if that is what they want.',
+        'upcoming_warning_no_time' => 'Heads up: this patient already has a visit coming up on :day :date (:source). You can still book another if that is what they want.',
         'upcoming_open' => 'View booking',
         'patient_name' => 'Name',
         'phone' => 'Phone',
