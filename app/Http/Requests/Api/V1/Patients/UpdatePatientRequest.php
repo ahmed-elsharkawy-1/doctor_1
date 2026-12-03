@@ -18,6 +18,16 @@ class UpdatePatientRequest extends FormRequest
      */
     public function rules(): array
     {
+        return self::detailRules();
+    }
+
+    /**
+     * Shared with the web patient page, so the two accept the same input.
+     *
+     * @return array<string, list<mixed>>
+     */
+    public static function detailRules(): array
+    {
         return [
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'max:32'],
