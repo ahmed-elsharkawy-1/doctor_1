@@ -126,14 +126,22 @@
              phoning. A warning only: she decides whether to book another. --}}
         @if ($upcoming !== null)
             <div class="flash flash-warn" data-upcoming-booking>
-                {{ __('app.booking.upcoming_warning', [
-                    'day' => $upcoming->visit_date->locale(app()->getLocale())->dayName,
-                    'date' => $upcoming->visit_date->format('j/n'),
-                    'time' => $upcoming->start_at === null ? __('app.queue.no_time') : \App\Support\Wire::time($upcoming->start_at)['display'],
-                    'source' => $upcoming->source->label(),
-                ]) }}
-                <x-after-midnight :show="$upcoming->startsAfterMidnight()" />
-                <a href="{{ route('app.queue', ['date' => $upcoming->visit_date->toDateString()]) }}">{{ __('app.booking.upcoming_open') }}</a>
+                @if ($upcoming['time'] !== null)
+                    {{ __('app.booking.upcoming_warning', [
+                        'day' => $upcoming['day'],
+                        'date' => $upcoming['short_date'],
+                        'time' => $upcoming['time'],
+                        'source' => $upcoming['source'],
+                    ]) }}
+                    <x-after-midnight :show="$upcoming['after_midnight']" />
+                @else
+                    {{ __('app.booking.upcoming_warning_no_time', [
+                        'day' => $upcoming['day'],
+                        'date' => $upcoming['short_date'],
+                        'source' => $upcoming['source'],
+                    ]) }}
+                @endif
+                <a href="{{ route('app.queue', ['date' => $upcoming['date']]) }}">{{ __('app.booking.upcoming_open') }}</a>
             </div>
         @endif
 

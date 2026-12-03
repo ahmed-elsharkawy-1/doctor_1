@@ -299,4 +299,19 @@ class PatientLookupTest extends TestCase
         $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01012225521'])
             ->assertJsonPath('data.upcoming_booking.id', $later->id);
     }
+
+    public function test_an_emergency_booked_earlier_today_is_not_still_to_come(): void
+    {
+        $patient = $this->patientWithVisit();
+
+        Booking::factory()->forClinic($this->clinic)->create([
+            'patient_id' => $patient->id,
+            'visit_date' => '2026-08-08',
+            'start_at' => null,
+            'end_at' => null,
+        ]);
+
+        $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01012225521'])
+            ->assertJsonPath('data.upcoming_booking', null);
+    }
 }

@@ -552,6 +552,35 @@ class ClinicAppNewBookingTest extends TestCase
             ->assertSee(__('schedule.after_midnight'));
     }
 
+    public function test_a_visit_without_a_time_is_named_without_one(): void
+    {
+        $patient = Patient::factory()->create(['clinic_id' => $this->clinic->id]);
+        Booking::factory()->forClinic($this->clinic)->create([
+            'patient_id' => $patient->id,
+            'visit_date' => '2026-09-05',
+            'start_at' => null,
+            'end_at' => null,
+        ]);
+        $this->actingAs($this->secretary);
+
+        Livewire::test(NewBooking::class)
+            ->call('selectPatient', $patient->id)
+            ->assertSeeHtml('data-upcoming-booking')
+            ->assertDontSee(__('app.queue.no_time'));
+    }
+
+    public function test_changing_patient_clears_the_warning(): void
+    {
+        $patient = $this->patientBookedOnline();
+        $this->actingAs($this->secretary);
+
+        Livewire::test(NewBooking::class)
+            ->call('selectPatient', $patient->id)
+            ->assertSeeHtml('data-upcoming-booking')
+            ->call('clearPatient')
+            ->assertDontSeeHtml('data-upcoming-booking');
+    }
+
     public function test_no_warning_for_a_patient_with_nothing_to_come(): void
     {
         $patient = Patient::factory()->create(['clinic_id' => $this->clinic->id]);
