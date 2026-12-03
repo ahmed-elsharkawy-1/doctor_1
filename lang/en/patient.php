@@ -71,6 +71,7 @@ return [
         'cancel' => 'Cancel',
         'saved' => 'Patient details saved',
         'phone_taken' => 'This number already belongs to :name (:code)',
+        'phone_taken_unknown' => 'This number already belongs to another patient',
         'name_required' => 'Enter the patient\'s name',
         'phone_required' => 'Enter the mobile number',
     ],

@@ -102,9 +102,9 @@ class ClinicAppPatientEditTest extends TestCase
             ->call('saveDetails')
             ->assertSeeHtml('data-detail-changes')
             ->assertSee(__('patient.changes.title'))
-            // The old number now shows only in the history.
-            ->assertSee('+201012225521')
-            ->assertSee('+201098765432')
+            // The old number now shows only in the history, as it is dialled.
+            ->assertSee('01012225521')
+            ->assertSee('01098765432')
             ->assertSee(__('patient.changes.source.patient_page'))
             ->assertSee(__('patient.changes.by', ['name' => $this->secretary->name]));
     }

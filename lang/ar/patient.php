@@ -72,6 +72,7 @@ return [
         'cancel' => 'إلغاء',
         'saved' => 'تم حفظ بيانات المريض',
         'phone_taken' => 'هذا الرقم مسجّل بالفعل للمريض :name (:code)',
+        'phone_taken_unknown' => 'هذا الرقم مسجّل بالفعل لمريض آخر',
         'name_required' => 'اكتب اسم المريض',
         'phone_required' => 'اكتب رقم الموبايل',
     ],
