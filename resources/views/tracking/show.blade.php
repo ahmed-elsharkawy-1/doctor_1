@@ -337,8 +337,8 @@
     {{-- The headline: a ring that fills as the patient moves up --}}
     <section class="card stage @if ($delay || $arrival) has-delay @endif">
         {{-- The clinic is running late for this patient (TrackingDelayService):
-             by how much, their appointment, and when they can now expect to go
-             in. Sits on top of the queue it explains. --}}
+             their appointment and when they can now expect to go in — never
+             the length of the delay. Sits on top of the queue it explains. --}}
         @if ($delay)
             <div class="late">
                 <div class="late-head">

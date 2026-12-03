@@ -94,6 +94,8 @@ class TrackingDelayNoticeTest extends TestCase
             ->assertOk()
             ->assertSee(__('booking.tracking.delay_title'))
             ->assertDontSee(DelayLabel::for(90))
+            ->assertDontSee(DelayLabel::for(90, 'en'))
+            ->assertDontSee(trans_choice('booking.delay.minutes', 90))
             ->assertSee(__('booking.tracking.delay_expected'));
     }
 
@@ -426,9 +428,11 @@ class TrackingDelayNoticeTest extends TestCase
 
     public function test_the_delay_is_rounded_to_five_minutes(): void
     {
-        // 48 − 30 = 18 → 20, shown.
+        // 48 − 30 = 18 → 20, shown: expected 09:20.
         $this->get($this->lateBy(48)->trackingUrl())
-            ->assertOk();
+            ->assertOk()
+            ->assertSee(__('booking.tracking.delay_title'))
+            ->assertSeeInOrder([__('booking.tracking.delay_expected'), '9:20 '.__('booking.tracking.am')]);
     }
 
     public function test_rounding_down_can_drop_it_under_the_threshold(): void
@@ -439,13 +443,13 @@ class TrackingDelayNoticeTest extends TestCase
             ->assertDontSee(__('booking.tracking.delay_title'));
     }
 
-    /** Hours and minutes in words, not a pile of minutes. */
-    public function test_a_long_delay_reads_as_hours_and_minutes(): void
+    public function test_a_long_delay_shows_the_expected_time(): void
     {
-        // 130 − 30 = 100: "ساعة و40 دقيقة", never "100 دقيقة".
+        // 130 − 30 = 100: expected 10:40.
         $this->get($this->lateBy(130)->trackingUrl())
             ->assertOk()
-            ->assertDontSee(__('messages.minutes', ['count' => 100]));
+            ->assertSee(__('booking.tracking.delay_title'))
+            ->assertSeeInOrder([__('booking.tracking.delay_expected'), '10:40 '.__('booking.tracking.am')]);
     }
 
     public function test_each_clinic_can_set_its_own_reduction_and_threshold(): void
