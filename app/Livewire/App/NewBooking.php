@@ -498,7 +498,7 @@ class NewBooking extends ClinicComponent
             $patient = $phone === null ? null : $patients->findByPhone($clinic, $phone);
         }
 
-        return $patient === null ? null : $patients->upcomingBooking($clinic, $patient);
+        return $patient === null ? null : $patients->visitStillToCome($clinic, $patient);
     }
 
     /**
