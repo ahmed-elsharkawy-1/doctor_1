@@ -16,8 +16,10 @@ use Tests\TestCase;
  *
  * The estimate is now + the minutes of everyone ahead, so each test sets the
  * clock and the bookings ahead to make the lateness exactly what it needs:
- * shown delay = (estimate − appointment) − reduction (30), rounded to 5,
- * shown only when more than the threshold (15).
+ * delay = (estimate − appointment) − reduction (30), rounded to 5. The notice
+ * shows only when that is more than the threshold (15), and the expected time
+ * is the appointment + the delay. The delay itself is never displayed:
+ * patients read a length («ساعتين») as the time left to wait.
  */
 class TrackingDelayNoticeTest extends TestCase
 {
@@ -64,7 +66,7 @@ class TrackingDelayNoticeTest extends TestCase
         return $this->booking('09:00');
     }
 
-    public function test_a_long_delay_shows_the_notice_with_the_reduced_delay_and_times(): void
+    public function test_a_long_delay_shows_the_notice_with_the_booked_and_expected_times(): void
     {
         // Three visits of 20 ahead at 10:00: estimate 11:00, an hour after 10:00.
         $this->now('10:00');
@@ -90,13 +92,22 @@ class TrackingDelayNoticeTest extends TestCase
         // booked time and the expected one are shown.
         $mine = $this->lateBy(120);
 
-        $this->get($mine->trackingUrl())
+        $response = $this->get($mine->trackingUrl())
             ->assertOk()
-            ->assertSee(__('booking.tracking.delay_title'))
             ->assertDontSee(DelayLabel::for(90))
             ->assertDontSee(DelayLabel::for(90, 'en'))
             ->assertDontSee(trans_choice('booking.delay.minutes', 90))
-            ->assertSee(__('booking.tracking.delay_expected'));
+            // Gap 120 − 30 = 90: expected 10:30.
+            ->assertSeeInOrder([
+                __('booking.tracking.delay_previous'), '9:00 '.__('booking.tracking.am'),
+                __('booking.tracking.delay_expected'), '10:30 '.__('booking.tracking.am'),
+            ]);
+
+        // The headline is the sentence and nothing else — no number of any
+        // kind beside it, whatever its wording.
+        $this->assertMatchesRegularExpression('/<div class="late-head">.*?<p>(.*?)<\/p>/s', $response->getContent());
+        preg_match('/<div class="late-head">.*?<p>(.*?)<\/p>/s', $response->getContent(), $headline);
+        $this->assertSame(e(__('booking.tracking.delay_title')), trim($headline[1]));
     }
 
     public function test_a_patient_in_the_clinic_sees_the_estimate_without_the_margin(): void
