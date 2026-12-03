@@ -16,8 +16,10 @@ use App\Services\V1\Booking\DayAvailability;
 use App\Services\V1\Booking\SlotAvailabilityService;
 use App\Services\V1\Booking\SlotHoldService;
 use App\Services\V1\Patients\PatientSearchService;
+use App\Services\V1\Patients\PatientService;
 use App\Services\V1\WaitingList\WaitingListService;
 use App\Support\HeldSlotSession;
+use App\Support\PhoneNumber;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
@@ -191,6 +193,7 @@ class NewBooking extends ClinicComponent
             'days' => app(BookingDaysService::class)->window($this->clinic()),
             'availability' => $availability,
             'locations' => PatientLocation::cases(),
+            'upcoming' => $this->upcomingBooking(),
         ])->title(__('app.booking.title'));
     }
 
@@ -481,6 +484,28 @@ class NewBooking extends ClinicComponent
         return collect(app(PatientSearchService::class)
             ->search($this->clinic(), $this->patientSearch, 8)
             ->items());
+    }
+
+    /**
+     * The visit this patient already has coming up — booked on the website
+     * or here — so the secretary is warned before booking another. Never a
+     * refusal: a second visit can be what the patient wants.
+     *
+     * The chosen patient, or the one whose number was typed in.
+     */
+    private function upcomingBooking(): ?Booking
+    {
+        $clinic = $this->clinic();
+        $patients = app(PatientService::class);
+
+        if ($this->patientId !== null) {
+            $patient = $clinic->patients()->whereKey($this->patientId)->first();
+        } else {
+            $phone = trim($this->phone) === '' ? null : PhoneNumber::tryParse($this->phone, $clinic->country_code);
+            $patient = $phone === null ? null : $patients->findByPhone($clinic, $phone);
+        }
+
+        return $patient === null ? null : $patients->upcomingBooking($clinic, $patient);
     }
 
     /**

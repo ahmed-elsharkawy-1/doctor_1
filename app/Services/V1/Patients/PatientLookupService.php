@@ -33,6 +33,9 @@ class PatientLookupService
             // know — she either mistyped, or a family member is booking.
             nameConflict: $typedName !== '' && $typedName !== $patient->name,
             mismatchWarning: $this->hasVisitTypeMismatch($clinic, $patient, $visitTypeId),
+            // A warning, never a refusal: a second booking can be what the
+            // patient wants. The secretary decides.
+            upcomingBooking: $this->patients->upcomingBooking($clinic, $patient),
         );
     }
 
