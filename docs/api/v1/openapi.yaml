@@ -2390,6 +2390,24 @@ components:
               properties:
                 id: { type: integer }
                 name: { type: string }
+        upcoming_booking:
+          type: [object, "null"]
+          description: |
+            The patient's earliest visit still to come (booked or arrived,
+            today or later), whether the clinic or the patient booked it.
+            Show a warning; booking another is still allowed.
+          properties:
+            id: { type: integer }
+            date: { $ref: "#/components/schemas/Display" }
+            start_time: { oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }] }
+            after_midnight: { type: boolean }
+            visit_type:
+              type: object
+              properties:
+                id: { type: integer }
+                name: { type: string }
+            source: { $ref: "#/components/schemas/Display" }
+            status: { $ref: "#/components/schemas/Display" }
 
     BookingInput:
       type: object

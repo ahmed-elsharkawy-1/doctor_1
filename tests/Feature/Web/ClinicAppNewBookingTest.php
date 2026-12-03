@@ -3,6 +3,7 @@
 namespace Tests\Feature\Web;
 
 use App\Enums\BookingKind;
+use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
 use App\Enums\DayOfWeek;
 use App\Enums\PatientLocation;
@@ -472,5 +473,74 @@ class ClinicAppNewBookingTest extends TestCase
         }
 
         $this->fail('The demo clinic has fewer than two free slots today.');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | A visit still to come
+    |--------------------------------------------------------------------------
+    */
+
+    private function patientBookedOnline(): Patient
+    {
+        $patient = Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'name' => 'منى',
+            'phone' => '+201012225521',
+        ]);
+
+        Booking::factory()->forClinic($this->clinic)->selfBooked()
+            ->at(Carbon::parse('2026-09-03 11:00', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id]);
+
+        return $patient;
+    }
+
+    public function test_choosing_a_patient_with_a_visit_to_come_warns(): void
+    {
+        $patient = $this->patientBookedOnline();
+        $this->actingAs($this->secretary);
+
+        Livewire::test(NewBooking::class)
+            ->assertDontSeeHtml('data-upcoming-booking')
+            ->call('selectPatient', $patient->id)
+            ->assertSeeHtml('data-upcoming-booking')
+            ->assertSee(BookingSource::PATIENT_WEB->label());
+    }
+
+    public function test_typing_the_number_of_a_patient_with_a_visit_to_come_warns(): void
+    {
+        $this->patientBookedOnline();
+        $this->actingAs($this->secretary);
+
+        Livewire::test(NewBooking::class)
+            ->set('patientName', 'منى')
+            ->set('phone', '01012225521')
+            ->assertSeeHtml('data-upcoming-booking');
+    }
+
+    public function test_the_warning_does_not_stop_the_booking(): void
+    {
+        $patient = $this->patientBookedOnline();
+        $this->actingAs($this->secretary);
+
+        Livewire::test(NewBooking::class)
+            ->call('selectPatient', $patient->id)
+            ->set('visitTypeId', $this->visitType->id)
+            ->call('selectSlot', '09:00')
+            ->call('save')
+            ->assertSet('failed', false);
+
+        $this->assertSame(2, $patient->bookings()->count());
+    }
+
+    public function test_no_warning_for_a_patient_with_nothing_to_come(): void
+    {
+        $patient = Patient::factory()->create(['clinic_id' => $this->clinic->id]);
+        $this->actingAs($this->secretary);
+
+        Livewire::test(NewBooking::class)
+            ->call('selectPatient', $patient->id)
+            ->assertDontSeeHtml('data-upcoming-booking');
     }
 }
