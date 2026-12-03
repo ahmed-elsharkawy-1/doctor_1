@@ -39,6 +39,7 @@ class SlotHoldService
         private readonly SlotGuard $guard,
         private readonly ClinicDayLock $lock,
         private readonly VisitTypeService $visitTypes,
+        private readonly OnlineClosedDayService $onlineClosedDays,
     ) {}
 
     /**
@@ -69,6 +70,12 @@ class SlotHoldService
         $hold = $this->lock->claim($clinic, $day, function () use (
             $clinic, $visitType, $startAt, $day, $source, $actor, $token
         ): SlotHold {
+            // Under the lock the close takes too, so no website hold lands on
+            // a day the moment after it was closed.
+            if ($source === BookingSource::PATIENT_WEB) {
+                $this->onlineClosedDays->assertOpen($clinic, $day->toDateString());
+            }
+
             // Asked with this holder's own token, so moving a hold back onto
             // the slot it already sits on is never refused by itself.
             $this->guard->ensureFree($clinic, $day, $startAt, $visitType, holdToken: $token);

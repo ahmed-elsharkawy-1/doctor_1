@@ -326,8 +326,10 @@ class PatientBookingService
         }
 
         return array_map(function (array $day) use ($clinic, $visitType): array {
+            // days() has already closed the days the clinic shut to the
+            // website, so this skips asking again for each one.
             $availability = $day['is_open']
-                ? $this->availability($clinic, $visitType, $day['date']->toDateString())
+                ? $this->slots->for($clinic, $day['date']->copy()->startOfDay(), $visitType)
                 : null;
 
             $free = $availability === null

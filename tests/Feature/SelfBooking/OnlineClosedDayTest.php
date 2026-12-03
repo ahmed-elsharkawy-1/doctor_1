@@ -2,15 +2,22 @@
 
 namespace Tests\Feature\SelfBooking;
 
+use App\DTOs\V1\Booking\BookingData;
+use App\Enums\ApiErrorCode;
+use App\Enums\BookingSource;
 use App\Enums\DayOfWeek;
+use App\Exceptions\ApiException;
 use App\Livewire\App\Queue;
 use App\Livewire\Patient\BookVisit;
 use App\Models\Booking;
+use App\Models\ClinicHoliday;
 use App\Models\SlotHold;
 use App\Services\Messaging\OtpSender;
+use App\Services\V1\Booking\BookingService;
 use App\Services\V1\Booking\OnlineClosedDayService;
 use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Booking\SlotAvailabilityService;
+use App\Services\V1\Booking\SlotHoldService;
 use Database\Seeders\MessageTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -322,5 +329,104 @@ class OnlineClosedDayTest extends TestCase
         Sanctum::actingAs($this->secretary);
 
         $this->putJson(route('api.v1.online-closed-days.update', self::NEXT), [])->assertStatus(422);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Under the day lock
+    |--------------------------------------------------------------------------
+    */
+
+    private function patientWebBooking(): BookingData
+    {
+        return new BookingData(
+            patientId: null,
+            patientName: 'فاطمة',
+            phone: '+201012225521',
+            age: null,
+            whatsappOptIn: true,
+            visitTypeId: $this->clinic->visitTypes()->selfBookable()->firstOrFail()->id,
+            date: self::DAY,
+            startTime: $this->firstFreeSlot(),
+            source: BookingSource::PATIENT_WEB,
+        );
+    }
+
+    public function test_a_website_booking_reaching_the_lock_after_the_close_is_refused(): void
+    {
+        // The public page's own check already passed; the close lands before
+        // the booking gets the lock.
+        $data = $this->patientWebBooking();
+        $this->closeDay();
+
+        try {
+            app(BookingService::class)->create($this->clinic, $data);
+            $this->fail('The booking went through on a closed day.');
+        } catch (ApiException $e) {
+            $this->assertSame(ApiErrorCode::CLINIC_CLOSED_THAT_DAY, $e->errorCode);
+        }
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_the_clinic_still_books_a_closed_day_through_the_same_service(): void
+    {
+        $this->closeDay();
+
+        $data = new BookingData(
+            patientId: null,
+            patientName: 'فاطمة',
+            phone: '+201012225521',
+            age: null,
+            whatsappOptIn: true,
+            visitTypeId: $this->clinic->visitTypes()->firstOrFail()->id,
+            date: self::DAY,
+            startTime: $this->firstFreeSlot(),
+        );
+
+        app(BookingService::class)->create($this->clinic, $data, $this->secretary);
+
+        $this->assertSame(1, Booking::count());
+    }
+
+    public function test_a_website_hold_reaching_the_lock_after_the_close_is_refused(): void
+    {
+        $this->closeDay();
+
+        $this->expectException(ApiException::class);
+
+        app(SlotHoldService::class)->hold(
+            $this->clinic,
+            $this->clinic->visitTypes()->selfBookable()->firstOrFail()->id,
+            self::DAY,
+            $this->firstFreeSlot(),
+            BookingSource::PATIENT_WEB,
+        );
+    }
+
+    public function test_the_calendar_flag_shows_only_on_a_working_day(): void
+    {
+        Sanctum::actingAs($this->secretary);
+
+        $this->closeDay(self::NEXT);
+        ClinicHoliday::factory()->create(['clinic_id' => $this->clinic->id, 'date' => self::NEXT]);
+
+        // A day past NEXT: on SQLite a stored date reads back with a time, and
+        // the calendar's holiday query would miss one on the range's last day.
+        $days = collect($this->getJson(route('api.v1.bookings.calendar', ['from' => self::DAY, 'to' => '2026-09-06']))
+            ->assertOk()
+            ->json('data.days'))
+            ->keyBy('date.value');
+
+        $this->assertFalse($days[self::NEXT]['online_booking_closed']);
+    }
+
+    public function test_an_impossible_date_settles_on_one_day_for_list_and_switch(): void
+    {
+        $this->actingAs($this->secretary);
+
+        Livewire::test(Queue::class)
+            ->set('date', '2026-02-30')
+            ->assertSet('date', '2026-03-02');
     }
 }

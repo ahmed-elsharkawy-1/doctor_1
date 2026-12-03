@@ -128,7 +128,9 @@ class BookingCalendarService
                 'day' => $day,
                 'is_open' => ! $isHoliday && $openDays->has($day->value),
                 'is_holiday' => $isHoliday,
-                'online_booking_closed' => $onlineClosed->has($key),
+                // Only on a day the clinic works: a stored row for a day that
+                // has since become a holiday means nothing.
+                'online_booking_closed' => ! $isHoliday && $openDays->has($day->value) && $onlineClosed->has($key),
                 'is_today' => $key === $today,
                 'counts' => $counts[$key] ?? $this->emptyCounts(),
             ];
