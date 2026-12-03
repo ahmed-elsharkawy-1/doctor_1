@@ -1779,7 +1779,8 @@ paths:
         to another patient at this clinic is refused with `DUPLICATE_PHONE`;
         `details` names that patient (`patient_id`, `name`, `code`). The two
         files are never merged. The code, the visit history and WhatsApp
-        consent stay with the patient. Needs the `bookings.manage` ability
+        consent stay with the patient. Each change is kept, old and new,
+        with who made it. Needs the `bookings.manage` ability
         (doctor and secretary).
       operationId: updatePatient
       requestBody:

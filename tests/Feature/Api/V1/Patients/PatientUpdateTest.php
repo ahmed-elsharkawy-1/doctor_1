@@ -2,9 +2,13 @@
 
 namespace Tests\Feature\Api\V1\Patients;
 
+use App\Enums\PatientDetailChangeSource;
 use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\Patient;
+use App\Models\PatientDetailChange;
+use App\Services\V1\Patients\PatientService;
+use App\Support\PhoneNumber;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\InteractsWithClinic;
@@ -101,10 +105,13 @@ class PatientUpdateTest extends TestCase
 
         $this->update(['name' => 'منى', 'phone' => '01098765432'])
             ->assertStatus(422)
-            ->assertJsonPath('error.code', 'DUPLICATE_PHONE')
-            ->assertJsonPath('error.details.name', 'سارة');
+            ->assertJsonPath('error.code', 'DUPLICATE_PHONE');
 
+        // The other patient is not named here: the test can only add them
+        // inside this save's transaction, so the rollback takes them too. A
+        // real competing save is committed and stays.
         $this->assertSame('+201012225521', $this->patient->fresh()->phone);
+        $this->assertSame(0, PatientDetailChange::count());
     }
 
     public function test_the_same_phone_at_another_clinic_is_not_a_conflict(): void
@@ -134,5 +141,83 @@ class PatientUpdateTest extends TestCase
         $theirs = Patient::factory()->create(['clinic_id' => Clinic::factory()->create()->id]);
 
         $this->update(['name' => 'x', 'phone' => '01098765432'], $theirs)->assertNotFound();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | The history of changes
+    |--------------------------------------------------------------------------
+    */
+
+    public function test_a_change_is_recorded_with_both_sides_and_who_made_it(): void
+    {
+        $this->update(['name' => 'منى أحمد', 'phone' => '01098765432'])->assertOk();
+
+        $change = PatientDetailChange::sole();
+
+        $this->assertSame($this->patient->id, $change->patient_id);
+        $this->assertSame($this->clinic->id, $change->clinic_id);
+        $this->assertSame('منى', $change->old_name);
+        $this->assertSame('منى أحمد', $change->new_name);
+        $this->assertSame('+201012225521', $change->old_phone);
+        $this->assertSame('+201098765432', $change->new_phone);
+        $this->assertSame(PatientDetailChangeSource::PATIENT_PAGE, $change->source);
+        $this->assertSame($this->secretary->id, $change->changed_by);
+    }
+
+    public function test_only_the_side_that_changed_is_filled(): void
+    {
+        $this->update(['name' => 'منى', 'phone' => '01098765432'])->assertOk();
+
+        $change = PatientDetailChange::sole();
+
+        $this->assertNull($change->old_name);
+        $this->assertNull($change->new_name);
+        $this->assertSame('+201098765432', $change->new_phone);
+    }
+
+    public function test_saving_without_a_change_records_nothing(): void
+    {
+        $this->update(['name' => 'منى', 'phone' => '+201012225521'])->assertOk();
+
+        $this->assertSame(0, PatientDetailChange::count());
+    }
+
+    public function test_every_change_is_kept_newest_first(): void
+    {
+        $this->update(['name' => 'منى أحمد', 'phone' => '01012225521'])->assertOk();
+        $this->update(['name' => 'منى أحمد علي', 'phone' => '01012225521'])->assertOk();
+
+        $this->assertSame(
+            ['منى أحمد علي', 'منى أحمد'],
+            $this->patient->detailChanges()->pluck('new_name')->all(),
+        );
+    }
+
+    public function test_a_refused_change_records_nothing(): void
+    {
+        Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201098765432']);
+
+        $this->update(['name' => 'منى أحمد', 'phone' => '01098765432'])->assertStatus(422);
+
+        $this->assertSame(0, PatientDetailChange::count());
+    }
+
+    public function test_a_name_corrected_while_booking_is_recorded_too(): void
+    {
+        app(PatientService::class)->findOrCreate(
+            $this->clinic,
+            'منى محمود',
+            PhoneNumber::parse('01012225521', $this->clinic->country_code),
+            updateName: true,
+        );
+
+        $change = PatientDetailChange::sole();
+
+        $this->assertSame('منى', $change->old_name);
+        $this->assertSame('منى محمود', $change->new_name);
+        $this->assertNull($change->new_phone);
+        $this->assertSame(PatientDetailChangeSource::BOOKING, $change->source);
+        $this->assertSame($this->secretary->id, $change->changed_by);
     }
 }

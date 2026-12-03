@@ -1698,7 +1698,7 @@
                                 "{patient}"
                             ]
                         },
-                        "description": "Saves both fields. The answer is the whole patient file, the same as\n`GET /patients/{patient}`.\n\nPatients are matched on their phone, so a number that already belongs\nto another patient at this clinic is refused with `DUPLICATE_PHONE`;\n`details` names that patient (`patient_id`, `name`, `code`). The two\nfiles are never merged. The code, the visit history and WhatsApp\nconsent stay with the patient. Needs the `bookings.manage` ability\n(doctor and secretary).",
+                        "description": "Saves both fields. The answer is the whole patient file, the same as\n`GET /patients/{patient}`.\n\nPatients are matched on their phone, so a number that already belongs\nto another patient at this clinic is refused with `DUPLICATE_PHONE`;\n`details` names that patient (`patient_id`, `name`, `code`). The two\nfiles are never merged. The code, the visit history and WhatsApp\nconsent stay with the patient. Each change is kept, old and new,\nwith who made it. Needs the `bookings.manage` ability\n(doctor and secretary).",
                         "body": {
                             "mode": "raw",
                             "raw": "{\n    \"name\": \"منى أحمد\",\n    \"phone\": \"01098765432\"\n}\n",
