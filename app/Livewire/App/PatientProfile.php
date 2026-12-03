@@ -4,6 +4,7 @@ namespace App\Livewire\App;
 
 use App\Enums\WhatsAppOptOutSource;
 use App\Exceptions\ApiException;
+use App\Http\Requests\Api\V1\Patients\UpdatePatientRequest;
 use App\Models\Booking;
 use App\Models\Patient;
 use App\Services\Results\V1\Patients\OnlineBookingStatusResult;
@@ -93,10 +94,7 @@ class PatientProfile extends ClinicComponent
 
         $this->name = trim($this->name);
 
-        $this->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'max:32'],
-        ], [
+        $this->validate(UpdatePatientRequest::detailRules(), [
             'name.required' => __('patient.edit.name_required'),
             'phone.required' => __('patient.edit.phone_required'),
         ]);

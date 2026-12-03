@@ -86,6 +86,27 @@ class PatientUpdateTest extends TestCase
         $this->assertSame('+201012225521', $this->patient->fresh()->phone);
     }
 
+    public function test_a_number_taken_between_the_check_and_the_save_is_refused_cleanly(): void
+    {
+        // Somebody else saves the number after the check has passed.
+        Patient::updating(function (Patient $patient): void {
+            if ($patient->id === $this->patient->id) {
+                Patient::withoutEvents(fn () => Patient::factory()->create([
+                    'clinic_id' => $this->clinic->id,
+                    'name' => 'سارة',
+                    'phone' => '+201098765432',
+                ]));
+            }
+        });
+
+        $this->update(['name' => 'منى', 'phone' => '01098765432'])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'DUPLICATE_PHONE')
+            ->assertJsonPath('error.details.name', 'سارة');
+
+        $this->assertSame('+201012225521', $this->patient->fresh()->phone);
+    }
+
     public function test_the_same_phone_at_another_clinic_is_not_a_conflict(): void
     {
         $elsewhere = Clinic::factory()->create();
