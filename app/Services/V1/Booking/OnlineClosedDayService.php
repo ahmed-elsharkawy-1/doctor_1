@@ -3,10 +3,13 @@
 namespace App\Services\V1\Booking;
 
 use App\Enums\ApiErrorCode;
+use App\Enums\BookingSource;
 use App\Exceptions\ApiException;
 use App\Models\Clinic;
 use App\Models\ClinicOnlineClosedDay;
+use App\Models\SlotHold;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -24,10 +27,28 @@ class OnlineClosedDayService
     {
         $day = $this->assertNotPast($clinic, $date);
 
+        // A patient part-way through booking this day can no longer finish,
+        // so their claim on a time stops greying it out for the secretary.
+        SlotHold::query()
+            ->where('clinic_id', $clinic->id)
+            ->where('source', BookingSource::PATIENT_WEB)
+            ->whereDate('visit_date', $day)
+            ->delete();
+
         // Matched with whereDate: a date column reads back with a time on
         // some drivers, so an exact match would miss it and trip the unique key.
-        return $clinic->onlineClosedDays()->whereDate('date', $day)->first()
-            ?? $clinic->onlineClosedDays()->create(['date' => $day, 'closed_by' => $by?->id]);
+        $existing = $clinic->onlineClosedDays()->whereDate('date', $day)->first();
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        try {
+            return $clinic->onlineClosedDays()->create(['date' => $day, 'closed_by' => $by?->id]);
+        } catch (UniqueConstraintViolationException) {
+            // A second tap, or the app retrying: closed by the other request.
+            return $clinic->onlineClosedDays()->whereDate('date', $day)->firstOrFail();
+        }
     }
 
     public function open(Clinic $clinic, string $date): void

@@ -6,6 +6,7 @@ use App\Enums\DayOfWeek;
 use App\Livewire\App\Queue;
 use App\Livewire\Patient\BookVisit;
 use App\Models\Booking;
+use App\Models\SlotHold;
 use App\Services\Messaging\OtpSender;
 use App\Services\V1\Booking\OnlineClosedDayService;
 use App\Services\V1\Booking\PatientBookingService;
@@ -219,6 +220,40 @@ class OnlineClosedDayTest extends TestCase
             ->assertSet('notice', __('booking.online_closed.opened_ok'));
 
         $this->assertFalse(app(OnlineClosedDayService::class)->isClosed($this->clinic, self::DAY));
+    }
+
+    public function test_no_switch_on_a_day_the_website_would_not_offer(): void
+    {
+        $this->actingAs($this->secretary);
+
+        // Past the patients' three-day window, and a weekday the clinic is closed.
+        Livewire::test(Queue::class)
+            ->set('date', '2026-09-08')
+            ->assertDontSee(__('booking.online_closed.close'));
+
+        Livewire::test(Queue::class)
+            ->set('date', '2026-09-04')
+            ->assertDontSee(__('booking.online_closed.close'));
+    }
+
+    public function test_a_garbled_date_does_not_break_the_queue(): void
+    {
+        $this->actingAs($this->secretary);
+
+        Livewire::test(Queue::class)
+            ->set('date', 'zzz')
+            ->assertOk();
+    }
+
+    public function test_closing_a_day_releases_website_holds_on_it(): void
+    {
+        $slot = $this->firstFreeSlot();
+        $this->verified()->set('date', self::DAY)->call('selectSlot', $slot);
+        $this->assertSame(1, SlotHold::count());
+
+        $this->closeDay();
+
+        $this->assertSame(0, SlotHold::count());
     }
 
     public function test_no_switch_on_a_past_day_or_without_a_booking_page(): void

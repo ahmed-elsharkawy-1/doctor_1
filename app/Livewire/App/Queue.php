@@ -8,6 +8,7 @@ use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Services\V1\Booking\BookingService;
 use App\Services\V1\Booking\OnlineClosedDayService;
+use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Queue\AttendanceConfirmationService;
 use App\Services\V1\Queue\BookingStatusService;
 use App\Services\V1\Queue\QueuePosition;
@@ -213,7 +214,7 @@ class Queue extends ClinicComponent
         $this->requireAbility('bookings.manage');
 
         $this->run(
-            fn () => app(OnlineClosedDayService::class)->close($this->clinic(), $this->date, auth()->user()),
+            fn () => app(OnlineClosedDayService::class)->close($this->clinic(), $this->safeDate($this->date)->toDateString(), auth()->user()),
             __('booking.online_closed.closed_ok'),
         );
     }
@@ -223,15 +224,16 @@ class Queue extends ClinicComponent
         $this->requireAbility('bookings.manage');
 
         $this->run(
-            fn () => app(OnlineClosedDayService::class)->open($this->clinic(), $this->date),
+            fn () => app(OnlineClosedDayService::class)->open($this->clinic(), $this->safeDate($this->date)->toDateString()),
             __('booking.online_closed.opened_ok'),
         );
     }
 
     /**
      * Whether the shown day is closed to website bookings, or null when there
-     * is no switch to show: a clinic without a booking page, a day already
-     * over, or an account that cannot manage bookings.
+     * is no switch to show: a clinic without a booking page, an account that
+     * cannot manage bookings, or a day the website would not offer anyway —
+     * over, past the patients' window, a holiday or a closed weekday.
      *
      * @return array{closed: bool}|null
      */
@@ -240,12 +242,22 @@ class Queue extends ClinicComponent
         $clinic = $this->clinic();
 
         if (! $clinic->allowsSelfBooking()
-            || $this->date < $clinic->currentDay()->toDateString()
             || ! (auth()->user()?->hasAbility('bookings.manage') ?? false)) {
             return null;
         }
 
-        return ['closed' => app(OnlineClosedDayService::class)->isClosed($clinic, $this->date)];
+        $date = $this->safeDate($this->date)->toDateString();
+
+        // The public page's own window, so the switch shows exactly on the
+        // days it could change.
+        $day = collect(app(PatientBookingService::class)->days($clinic))
+            ->first(fn (array $day): bool => $day['date']->toDateString() === $date);
+
+        if ($day === null || ! ($day['is_open'] || $day['is_online_closed'])) {
+            return null;
+        }
+
+        return ['closed' => $day['is_online_closed']];
     }
 
     private function run(callable $action, string $success): void
