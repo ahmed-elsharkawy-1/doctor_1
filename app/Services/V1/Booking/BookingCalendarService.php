@@ -12,7 +12,10 @@ use Illuminate\Support\Collection;
 
 class BookingCalendarService
 {
-    public function __construct(private readonly SlotAvailabilityService $slots) {}
+    public function __construct(
+        private readonly SlotAvailabilityService $slots,
+        private readonly OnlineClosedDayService $onlineClosedDays,
+    ) {}
 
     /**
      * @return array{from: Carbon, to: Carbon, days: list<array<string, mixed>>, bookings: array<string, list<Booking>>}
@@ -110,6 +113,8 @@ class BookingCalendarService
             ->map(static fn ($day) => $day instanceof DayOfWeek ? $day->value : (int) $day)
             ->flip();
 
+        $onlineClosed = $this->onlineClosedDays->closedBetween($clinic, $from->toDateString(), $to->toDateString());
+
         $today = $this->slots->today($clinic)->toDateString();
         $days = [];
 
@@ -123,6 +128,7 @@ class BookingCalendarService
                 'day' => $day,
                 'is_open' => ! $isHoliday && $openDays->has($day->value),
                 'is_holiday' => $isHoliday,
+                'online_booking_closed' => $onlineClosed->has($key),
                 'is_today' => $key === $today,
                 'counts' => $counts[$key] ?? $this->emptyCounts(),
             ];
