@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api\V1\Booking;
 
+use App\Enums\BookingStatus;
 use App\Models\Booking;
 use App\Models\Patient;
 use App\Models\VisitType;
@@ -253,6 +254,12 @@ class PatientLookupTest extends TestCase
         Booking::factory()->forClinic($this->clinic)->cancelled()
             ->at(Carbon::parse('2026-08-10 10:00', 'Africa/Cairo'))
             ->create(['patient_id' => $patient->id]);
+        Booking::factory()->forClinic($this->clinic)->done()
+            ->at(Carbon::parse('2026-08-08 07:00', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id]);
+        Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse('2026-08-07 10:00', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id]);
 
         $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01012225521'])
             ->assertOk()
@@ -263,5 +270,33 @@ class PatientLookupTest extends TestCase
     {
         $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01099999999'])
             ->assertJsonPath('data.upcoming_booking', null);
+    }
+
+    public function test_a_patient_already_in_the_clinic_or_a_time_gone_by_is_not_warned_about(): void
+    {
+        $patient = $this->patientWithVisit();
+
+        // Arrived for today's 09:00, and a 07:30 today nobody closed — it is 08:00.
+        Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse('2026-08-08 09:00', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id, 'status' => BookingStatus::ARRIVED, 'arrived_at' => now()]);
+        Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse('2026-08-08 07:30', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id]);
+
+        $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01012225521'])
+            ->assertJsonPath('data.upcoming_booking', null);
+    }
+
+    public function test_a_time_later_today_is_still_to_come(): void
+    {
+        $patient = $this->patientWithVisit();
+
+        $later = Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse('2026-08-08 08:30', 'Africa/Cairo'))
+            ->create(['patient_id' => $patient->id]);
+
+        $this->postJson(route('api.v1.patients.lookup'), ['phone' => '01012225521'])
+            ->assertJsonPath('data.upcoming_booking.id', $later->id);
     }
 }
