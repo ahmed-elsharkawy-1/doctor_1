@@ -31,18 +31,18 @@ class ClinicStatisticsPageTest extends TestCase
 
     public function test_only_an_admin_can_open_the_page(): void
     {
-        $this->actingAs($this->owner)
+        $this->actingAs($this->owner, 'admin')
             ->get(ClinicStatisticsPage::getUrl())
             ->assertForbidden();
 
-        $this->actingAs($this->admin)
+        $this->actingAs($this->admin, 'admin')
             ->get(ClinicStatisticsPage::getUrl())
             ->assertOk();
     }
 
     public function test_filters_render_the_metric_cards_and_export_current_data(): void
     {
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
 
         Livewire::test(ClinicStatisticsPage::class)
             ->fillForm([
@@ -69,7 +69,7 @@ class ClinicStatisticsPageTest extends TestCase
             ->create(['status' => BookingStatus::NO_SHOW]);
         $otherClinic = $this->otherClinic();
 
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
 
         Livewire::test(ClinicStatisticsPage::class)
             ->fillForm([

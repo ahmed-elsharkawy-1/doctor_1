@@ -81,20 +81,20 @@ class DoctorDashboardTest extends TestCase
     {
         $this->get('/doctor')->assertRedirect('/doctor/login');
 
-        $this->actingAs($this->owner)->get('/doctor')->assertOk()->assertSee($this->clinic->name);
+        $this->actingAs($this->owner, 'doctor')->get('/doctor')->assertOk()->assertSee($this->clinic->name);
 
-        $this->actingAs($this->secretary)->get('/doctor')->assertForbidden();
-        $this->actingAs(User::factory()->superAdmin()->create())->get('/doctor')->assertForbidden();
+        $this->actingAs($this->secretary, 'doctor')->get('/doctor')->assertForbidden();
+        $this->actingAs(User::factory()->superAdmin()->create(), 'doctor')->get('/doctor')->assertForbidden();
     }
 
     public function test_an_inactive_clinic_or_account_is_kept_out(): void
     {
         $this->clinic->update(['is_active' => false]);
-        $this->actingAs($this->owner->fresh())->get('/doctor')->assertForbidden();
+        $this->actingAs($this->owner->fresh(), 'doctor')->get('/doctor')->assertForbidden();
 
         $this->clinic->update(['is_active' => true]);
         $this->owner->update(['is_active' => false]);
-        $this->actingAs($this->owner->fresh())->get('/doctor')->assertForbidden();
+        $this->actingAs($this->owner->fresh(), 'doctor')->get('/doctor')->assertForbidden();
     }
 
     public function test_the_numbers_are_the_clinics_across_its_branches_or_one(): void
@@ -154,7 +154,7 @@ class DoctorDashboardTest extends TestCase
         $this->visit($this->gedeila, '2026-12-02 13:00');
         $this->visit($this->tura, '2026-12-04 17:00');
         $this->visit($this->tura, '2026-12-05 17:00');
-        $this->actingAs($this->owner);
+        $this->actingAs($this->owner, 'doctor');
 
         $bookings = fn (array $filters) => (fn () => $this->getStats()[0]->getValue())->call(
             Livewire::test(BookingsOverview::class, ['pageFilters' => $filters])
@@ -173,7 +173,7 @@ class DoctorDashboardTest extends TestCase
     public function test_one_branch_shows_no_branch_choice_or_comparison(): void
     {
         $this->tura->delete();
-        $this->actingAs($this->owner);
+        $this->actingAs($this->owner, 'doctor');
 
         $this->assertFalse(SideBySide::canView());
         $this->get('/doctor')->assertOk()->assertDontSee(__('doctor_panel.filter.all_branches'));
@@ -188,7 +188,7 @@ class DoctorDashboardTest extends TestCase
     {
         $this->visit($this->gedeila, '2026-12-02 13:00');
         $this->visit($this->tura, '2026-12-04 17:00', BookingStatus::NO_SHOW);
-        $this->actingAs($this->owner);
+        $this->actingAs($this->owner, 'doctor');
 
         foreach ([
             BookingsOverview::class => 'doctor_panel.bookings.heading',
@@ -262,7 +262,7 @@ class DoctorDashboardTest extends TestCase
         $this->assertSame('clinic', $comparison['by']);
         $this->assertSame([$this->clinic->name => 300.0, 'عيادة المنصورة' => 450.0], collect($comparison['rows'])->pluck('revenue', 'name')->all());
 
-        $this->actingAs($this->owner);
+        $this->actingAs($this->owner, 'doctor');
         Livewire::test(SideBySide::class, ['pageFilters' => ['period' => 'this_month']])
             ->assertSee(__('doctor_panel.compare.clinic_heading'))
             ->assertSee('عيادة المنصورة');
@@ -271,7 +271,7 @@ class DoctorDashboardTest extends TestCase
     public function test_the_dashboard_offers_the_clinics_and_opens_with_one_switched_off(): void
     {
         $second = $this->secondClinic();
-        $this->actingAs($this->owner);
+        $this->actingAs($this->owner, 'doctor');
 
         $this->get('/doctor')->assertOk()
             ->assertSee(__('doctor_panel.all_clinics'))
@@ -290,7 +290,7 @@ class DoctorDashboardTest extends TestCase
 
     public function test_no_widget_refreshes_itself(): void
     {
-        $this->actingAs($this->owner)->get('/doctor')->assertOk()->assertDontSee('wire:poll', false);
+        $this->actingAs($this->owner, 'doctor')->get('/doctor')->assertOk()->assertDontSee('wire:poll', false);
     }
 
     public function test_a_clinic_the_login_works_at_but_does_not_own_is_left_out(): void
@@ -381,7 +381,7 @@ class DoctorDashboardTest extends TestCase
             Booking::factory()->forClinic($clinic)->done()->at(Carbon::parse('2026-12-04 13:00', 'Africa/Cairo'))->create();
         }
         $this->visit($this->gedeila, '2026-12-02 13:00');
-        $this->actingAs($this->owner);
+        $this->actingAs($this->owner, 'doctor');
 
         DB::enableQueryLog();
         $this->get('/doctor')->assertOk();
@@ -395,7 +395,7 @@ class DoctorDashboardTest extends TestCase
     {
         $second = $this->secondClinic();
         Filament::setCurrentPanel('admin');
-        $this->actingAs(User::factory()->superAdmin()->create());
+        $this->actingAs(User::factory()->superAdmin()->create(), 'doctor');
 
         Livewire::test(EditUser::class, ['record' => $this->owner->getRouteKey()])
             ->assertFormSet(['owned_clinics' => [$this->clinic->id, $second->id]])
@@ -463,7 +463,7 @@ class DoctorDashboardTest extends TestCase
 
     public function test_no_new_patients_says_so(): void
     {
-        $this->actingAs($this->owner);
+        $this->actingAs($this->owner, 'doctor');
 
         Livewire::test(PatientsOverview::class, ['pageFilters' => ['period' => 'today']])
             ->assertSee(__('doctor_panel.patients.none_new'));

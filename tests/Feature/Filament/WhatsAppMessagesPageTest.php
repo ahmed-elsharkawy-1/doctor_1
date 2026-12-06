@@ -70,7 +70,7 @@ class WhatsAppMessagesPageTest extends TestCase
 
     public function test_a_clinic_account_cannot_reach_the_page(): void
     {
-        $this->actingAs($this->owner)
+        $this->actingAs($this->owner, 'admin')
             ->get('/'.config('clinic.panel.path').'/outbound-messages')
             ->assertForbidden();
 
@@ -78,7 +78,7 @@ class WhatsAppMessagesPageTest extends TestCase
         // too, so a change to the panel's rule cannot open it.
         $this->assertFalse(OutboundMessageResource::canViewAny());
 
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
         $this->assertTrue(OutboundMessageResource::canViewAny());
     }
 

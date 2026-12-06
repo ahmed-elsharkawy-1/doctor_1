@@ -67,7 +67,7 @@ class SmsBalanceAlertTest extends TestCase
 
     private function adminPage()
     {
-        return $this->actingAs($this->admin)->get('/'.config('clinic.panel.path').'/clinics');
+        return $this->actingAs($this->admin, 'admin')->get('/'.config('clinic.panel.path').'/clinics');
     }
 
     public function test_it_reads_the_balance_with_the_apps_credentials(): void

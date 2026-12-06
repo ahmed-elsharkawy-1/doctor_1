@@ -41,7 +41,7 @@ class QrPosterPageTest extends TestCase
 
     public function test_every_clinic_has_a_poster_from_the_start(): void
     {
-        $this->actingAs($this->admin)
+        $this->actingAs($this->admin, 'admin')
             ->get($this->url())
             ->assertOk()
             ->assertSee('data-qr-poster', escape: false)
@@ -53,7 +53,7 @@ class QrPosterPageTest extends TestCase
 
     public function test_clinic_staff_cannot_open_it(): void
     {
-        $this->actingAs($this->owner)->get($this->url())->assertForbidden();
+        $this->actingAs($this->owner, 'admin')->get($this->url())->assertForbidden();
     }
 
     public function test_a_guest_is_sent_to_log_in(): void
@@ -63,7 +63,7 @@ class QrPosterPageTest extends TestCase
 
     public function test_the_form_opens_with_the_current_settings(): void
     {
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
 
         Livewire::test(ManageQrPoster::class, ['record' => $this->clinic->getRouteKey()])
             ->assertSet('data.name', 'د. سهام عبدالعزيز')
@@ -72,7 +72,7 @@ class QrPosterPageTest extends TestCase
 
     public function test_the_preview_follows_the_form_before_saving(): void
     {
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
 
         Livewire::test(ManageQrPoster::class, ['record' => $this->clinic->getRouteKey()])
             ->set('data.name', 'د. سهام')
@@ -86,7 +86,7 @@ class QrPosterPageTest extends TestCase
 
     public function test_adjustments_are_saved(): void
     {
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
 
         Livewire::test(ManageQrPoster::class, ['record' => $this->clinic->getRouteKey()])
             ->set('data.name', 'د. سهام')
@@ -105,7 +105,7 @@ class QrPosterPageTest extends TestCase
     {
         ClinicQrPoster::query()->create(['clinic_id' => $this->clinic->id, 'name' => 'د. سهام']);
 
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
 
         Livewire::test(ManageQrPoster::class, ['record' => $this->clinic->getRouteKey()])
             ->assertSet('data.name', 'د. سهام')
@@ -120,7 +120,7 @@ class QrPosterPageTest extends TestCase
     {
         ClinicQrScan::query()->create(['clinic_id' => $this->clinic->id, 'scan_date' => now()->toDateString(), 'scans' => 17]);
 
-        $this->actingAs($this->admin)
+        $this->actingAs($this->admin, 'admin')
             ->get($this->url())
             ->assertOk()
             ->assertSee('data-stat="scans_30_days">17<', escape: false);
@@ -128,7 +128,7 @@ class QrPosterPageTest extends TestCase
 
     public function test_the_clinic_page_links_to_it(): void
     {
-        $this->actingAs($this->admin)
+        $this->actingAs($this->admin, 'admin')
             ->get(ClinicResource::getUrl('edit', ['record' => $this->clinic]))
             ->assertOk()
             ->assertSee($this->url(), escape: false);

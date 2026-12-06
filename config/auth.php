@@ -38,7 +38,21 @@ return [
     */
 
     'guards' => [
+        // The clinic app (/app) and the reports website (/reports).
         'web' => [
+            'driver' => 'session',
+            'provider' => 'users',
+        ],
+
+        // Each Filament panel signs in on its own, so one browser can hold an
+        // admin and a doctor session side by side: being signed in to one
+        // panel no longer reads as "forbidden" on the other.
+        'admin' => [
+            'driver' => 'session',
+            'provider' => 'users',
+        ],
+
+        'doctor' => [
             'driver' => 'session',
             'provider' => 'users',
         ],
