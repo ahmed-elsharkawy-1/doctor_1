@@ -149,6 +149,7 @@
 
         .flash-ok { background: var(--brand-soft); color: var(--brand); }
         .flash-err { background: var(--danger-soft); color: var(--danger); }
+        .flash-warn { background: var(--warn-soft); color: var(--warn); }
 
         .pill {
             display: inline-block;

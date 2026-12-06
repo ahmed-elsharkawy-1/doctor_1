@@ -17,6 +17,7 @@ final class PatientLookupResult extends ServiceResult
         private readonly ?Booking $lastVisit = null,
         private readonly bool $nameConflict = false,
         private readonly bool $mismatchWarning = false,
+        private readonly ?Booking $upcomingBooking = null,
     ) {}
 
     public static function notFound(PhoneNumber $phone): self
@@ -35,6 +36,7 @@ final class PatientLookupResult extends ServiceResult
                 'name_conflict' => false,
                 'visit_type_mismatch' => false,
                 'last_visit' => null,
+                'upcoming_booking' => null,
             ];
         }
 
@@ -61,6 +63,20 @@ final class PatientLookupResult extends ServiceResult
                     'id' => $this->lastVisit->visit_type_id,
                     'name' => $this->lastVisit->visitType?->name,
                 ],
+            ],
+            // A visit still to come — warn before booking another. Booking
+            // anyway is allowed; the secretary decides.
+            'upcoming_booking' => $this->upcomingBooking === null ? null : [
+                'id' => $this->upcomingBooking->id,
+                'date' => Wire::date($this->upcomingBooking->visit_date),
+                'start_time' => $this->upcomingBooking->start_at === null ? null : Wire::time($this->upcomingBooking->start_at),
+                'after_midnight' => $this->upcomingBooking->startsAfterMidnight(),
+                'visit_type' => [
+                    'id' => $this->upcomingBooking->visit_type_id,
+                    'name' => $this->upcomingBooking->visitType?->name,
+                ],
+                'source' => Wire::enum($this->upcomingBooking->source, $this->upcomingBooking->source->label()),
+                'status' => Wire::enum($this->upcomingBooking->status, $this->upcomingBooking->status->label()),
             ],
         ];
     }

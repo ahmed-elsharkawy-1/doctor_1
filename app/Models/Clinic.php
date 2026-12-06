@@ -359,6 +359,12 @@ class Clinic extends Model
         return $this->hasMany(ClinicHoliday::class)->orderBy('date');
     }
 
+    /** @return HasMany<ClinicOnlineClosedDay, $this> */
+    public function onlineClosedDays(): HasMany
+    {
+        return $this->hasMany(ClinicOnlineClosedDay::class)->orderBy('date');
+    }
+
     /** @return HasMany<ClinicVisitLengthDay, $this> */
     public function visitLengthDays(): HasMany
     {
