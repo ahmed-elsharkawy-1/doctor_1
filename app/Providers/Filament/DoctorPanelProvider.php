@@ -29,6 +29,7 @@ class DoctorPanelProvider extends PanelProvider
     {
         return $panel
             ->id('doctor')
+            ->authGuard('doctor')
             ->path(config('clinic.doctor_panel.path'))
             ->login(Login::class)
             // One page: no sidebar to hold a single link.

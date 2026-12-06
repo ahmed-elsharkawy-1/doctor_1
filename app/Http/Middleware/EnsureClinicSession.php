@@ -4,9 +4,9 @@ namespace App\Http\Middleware;
 
 use App\Models\Clinic;
 use App\Services\V1\Branches\ActiveBranch;
+use App\Support\Auth\SignOut;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -39,9 +39,7 @@ class EnsureClinicSession
             : null;
 
         if ($clinic === null || ! $clinic->is_active) {
-            Auth::guard('web')->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
+            SignOut::guard($request, 'web', SignOut::WEB_KEYS);
 
             return redirect()->route('app.login')
                 ->withErrors(['email' => __($this->reason($user, $clinic))]);
@@ -53,9 +51,7 @@ class EnsureClinicSession
 
         // Taken off every branch while signed in (ELA-17).
         if ($branch === null) {
-            Auth::guard('web')->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
+            SignOut::guard($request, 'web', SignOut::WEB_KEYS);
 
             return redirect()->route('app.login')
                 ->withErrors(['email' => __('auth.branch_not_assigned')]);

@@ -29,6 +29,7 @@ class AdminPanelProvider extends PanelProvider
         return $panel
             ->default()
             ->id('admin')
+            ->authGuard('admin')
             ->path(config('clinic.panel.path'))
             ->login()
             ->brandName(config('clinic.brand.name'))

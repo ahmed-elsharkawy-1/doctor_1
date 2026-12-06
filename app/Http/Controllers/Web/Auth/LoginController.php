@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web\Auth;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Services\V1\Auth\AuthService;
+use App\Support\Auth\SignOut;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -51,10 +52,7 @@ class LoginController extends Controller
 
     public function destroy(Request $request): RedirectResponse
     {
-        Auth::guard('web')->logout();
-
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        SignOut::guard($request, 'web', SignOut::WEB_KEYS);
 
         return redirect()->route('app.login');
     }

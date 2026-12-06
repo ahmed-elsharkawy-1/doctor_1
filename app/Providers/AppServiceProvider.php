@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\Filament\LogoutController;
 use App\Services\Messaging\CloudApiMessageSender;
 use App\Services\Messaging\LogMessageSender;
 use App\Services\Messaging\LogOtpSender;
@@ -10,6 +11,7 @@ use App\Services\Messaging\OtpSender;
 use App\Services\Messaging\ZadxOtpSender;
 use App\Services\Settings\SystemSettings;
 use App\Services\V1\Dashboard\DoctorDashboardService;
+use Filament\Auth\Http\Controllers\LogoutController as FilamentLogoutController;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobProcessing;
@@ -26,6 +28,9 @@ class AppServiceProvider extends ServiceProvider
     {
         // One per request: the dashboard's widgets share its lookups.
         $this->app->scoped(DoctorDashboardService::class);
+
+        // Signing out of one panel keeps the other, and the clinic app, signed in.
+        $this->app->bind(FilamentLogoutController::class, LogoutController::class);
 
         $this->app->bind(MessageSender::class, function () {
             return match (config('clinic.messaging.driver')) {

@@ -58,7 +58,7 @@ class ReviewsPageTest extends TestCase
     {
         // Clinics work from the mobile app and the web app; the panel is the
         // platform operator's alone.
-        $this->actingAs($this->owner)
+        $this->actingAs($this->owner, 'admin')
             ->get('/'.config('clinic.panel.path').'/reviews')
             ->assertForbidden();
     }

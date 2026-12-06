@@ -107,13 +107,13 @@ class ReservationsPageTest extends TestCase
 
     public function test_only_super_admins_reach_it(): void
     {
-        $this->actingAs($this->owner)
+        $this->actingAs($this->owner, 'admin')
             ->get('/'.config('clinic.panel.path').'/reservations')
             ->assertForbidden();
 
         $this->assertFalse(ReservationResource::canViewAny());
 
-        $this->actingAs($this->admin);
+        $this->actingAs($this->admin, 'admin');
         $this->assertTrue(ReservationResource::canViewAny());
         $this->assertFalse(ReservationResource::canCreate());
         $this->assertFalse(ReservationResource::canEdit(new Booking));
