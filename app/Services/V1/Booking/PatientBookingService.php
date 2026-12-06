@@ -9,6 +9,7 @@ use App\Enums\DayOfWeek;
 use App\Enums\OnlineBookingBlockReason;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
+use App\Models\Branch;
 use App\Models\Clinic;
 use App\Models\Patient;
 use App\Models\VisitType;
@@ -111,13 +112,13 @@ class PatientBookingService
      * @param  list<Slot>  $free
      * @return list<array{start: Carbon, end: Carbon}>
      */
-    private function freeRanges(Clinic $clinic, Carbon $date, array $free): array
+    private function freeRanges(Clinic $clinic, Carbon $date, array $free, ?Branch $branch = null): array
     {
         if ($free === []) {
             return [];
         }
 
-        $schedule = $clinic->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = ($branch ?? $clinic->firstBranch())->scheduleFor(DayOfWeek::fromDate($date));
         $periods = $schedule?->periods ?? collect();
 
         // No periods on record: one range across everything that is free.
@@ -185,13 +186,13 @@ class PatientBookingService
     }
 
     /**
-     * The patient's window. A day the clinic closed to website bookings reads
-     * as closed here — and only here: the secretary's screens still see it
-     * open.
+     * The patient's window at this branch. A day the clinic closed to website
+     * bookings reads as closed here — and only here: the secretary's screens
+     * still see it open.
      */
-    public function days(Clinic $clinic): array
+    public function days(Clinic $clinic, ?Branch $branch = null): array
     {
-        $days = $this->dayWindow->window($clinic, $clinic->patientBookingWindowDays());
+        $days = $this->dayWindow->window($clinic, $clinic->patientBookingWindowDays(), $branch);
 
         if ($days === []) {
             return $days;
@@ -212,6 +213,35 @@ class PatientBookingService
                 'is_online_closed' => $isOnlineClosed,
             ];
         }, $days);
+    }
+
+    /**
+     * The branches a patient can book at (ELA-18): active, with working
+     * hours, in the doctor's order.
+     *
+     * @return Collection<int, Branch>
+     */
+    public function branches(Clinic $clinic): Collection
+    {
+        // One query, asked once per request by the page (see BookVisit).
+        return $clinic->branches()
+            ->active()
+            ->whereHas('schedules', fn ($query) => $query->where('is_open', true)->whereHas('periods'))
+            ->get();
+    }
+
+    /**
+     * The branch asked for (the page's `?b=`, or the patient's pick) if a
+     * patient can book there; otherwise the first that can be. Null only
+     * when no branch takes bookings at all.
+     *
+     * @param  Collection<int, Branch>|null  $branches  this request's branches(), if already read
+     */
+    public function branchFor(Clinic $clinic, ?int $branchId, ?Collection $branches = null): ?Branch
+    {
+        $branches ??= $this->branches($clinic);
+
+        return $branches->firstWhere('id', $branchId) ?? $branches->first();
     }
 
     /**
@@ -274,6 +304,7 @@ class PatientBookingService
         VisitType $visitType,
         string $date,
         ?string $holdToken = null,
+        ?Branch $branch = null,
     ): ?DayAvailability {
         if (! $this->isWithinPatientWindow($clinic, $date)
             || $this->onlineClosedDays->isClosed($clinic, $date)) {
@@ -286,6 +317,7 @@ class PatientBookingService
             $visitType,
             null,
             $holdToken,
+            $branch,
         );
     }
 
@@ -299,7 +331,7 @@ class PatientBookingService
      *
      * @return list<array<string, mixed>>
      */
-    public function overview(Clinic $clinic, ?VisitType $visitType = null): array
+    public function overview(Clinic $clinic, ?VisitType $visitType = null, ?Branch $branch = null): array
     {
         $visitType ??= $this->defaultVisitType($clinic);
 
@@ -307,11 +339,11 @@ class PatientBookingService
             return [];
         }
 
-        return array_map(function (array $day) use ($clinic, $visitType): array {
+        return array_map(function (array $day) use ($clinic, $visitType, $branch): array {
             // days() has already closed the days the clinic shut to the
             // website, so this skips asking again for each one.
             $availability = $day['is_open']
-                ? $this->slots->for($clinic, $day['date']->copy()->startOfDay(), $visitType)
+                ? $this->slots->for($clinic, $day['date']->copy()->startOfDay(), $visitType, null, null, $branch)
                 : null;
 
             $free = $availability === null
@@ -324,9 +356,9 @@ class PatientBookingService
             return $day + [
                 'available_count' => count($free),
                 'first_free' => $free === [] ? null : $free[0]->startAt,
-                'free_ranges' => $this->freeRanges($clinic, $day['date'], $free),
+                'free_ranges' => $this->freeRanges($clinic, $day['date'], $free, $branch),
             ];
-        }, $this->days($clinic));
+        }, $this->days($clinic, $branch));
     }
 
     /*
@@ -397,16 +429,16 @@ class PatientBookingService
      *                                                 type, to save building it
      *                                                 twice in one request
      */
-    public function firstBookableDate(Clinic $clinic, ?VisitType $visitType = null, ?array $days = null): string
+    public function firstBookableDate(Clinic $clinic, ?VisitType $visitType = null, ?array $days = null, ?Branch $branch = null): string
     {
-        foreach ($days ?? $this->overview($clinic, $visitType) as $day) {
+        foreach ($days ?? $this->overview($clinic, $visitType, $branch) as $day) {
             if (! $day['is_open']) {
                 continue;
             }
 
             $date = $day['date']->toDateString();
 
-            if (($day['available_count'] ?? 0) > 0 || $this->canWaitOn($clinic, $date)) {
+            if (($day['available_count'] ?? 0) > 0 || $this->canWaitOn($clinic, $date, $branch)) {
                 return $date;
             }
         }
@@ -432,11 +464,13 @@ class PatientBookingService
     }
 
     /** A full day a patient could still wait on: list on, day not over, room left. */
-    private function canWaitOn(Clinic $clinic, string $date): bool
+    private function canWaitOn(Clinic $clinic, string $date, ?Branch $branch = null): bool
     {
-        return $clinic->offersWaitingList()
-            && $this->waitingList->isJoinable($clinic, $date)
-            && ! $this->waitingList->isFull($clinic, $date);
+        $branch ??= $clinic->firstBranch();
+
+        return $branch->offersWaitingList()
+            && $this->waitingList->isJoinable($clinic, $date, $branch)
+            && ! $this->waitingList->isFull($clinic, $date, $branch);
     }
 
     /**
@@ -448,10 +482,10 @@ class PatientBookingService
      *
      * @return list<SlotGroup>
      */
-    public function slotGroups(Clinic $clinic, DayAvailability $availability): array
+    public function slotGroups(Clinic $clinic, DayAvailability $availability, ?Branch $branch = null): array
     {
         $date = $availability->date;
-        $schedule = $clinic->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = ($branch ?? $clinic->firstBranch())->scheduleFor(DayOfWeek::fromDate($date));
 
         $periods = [];
 
@@ -611,6 +645,7 @@ class PatientBookingService
         string $date,
         string $startTime,
         ?string $token = null,
+        ?Branch $branch = null,
     ): string {
         $this->assertOpen($clinic);
         $this->assertVerified($clinic);
@@ -626,6 +661,7 @@ class PatientBookingService
             BookingSource::PATIENT_WEB,
             null,
             $token,
+            $this->assertBookableBranch($clinic, $branch),
         )->token;
     }
 
@@ -647,8 +683,10 @@ class PatientBookingService
         string $date,
         string $startTime,
         ?string $holdToken = null,
+        ?Branch $branch = null,
     ): Booking {
         $this->assertOpen($clinic);
+        $branch = $this->assertBookableBranch($clinic, $branch);
         $phone = $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
@@ -688,7 +726,30 @@ class PatientBookingService
             ),
             // No account behind a public page.
             actor: null,
+            branch: $branch,
         );
+    }
+
+    /**
+     * A branch the page may book at; the page's choice is asked again here
+     * because the browser could have changed it.
+     */
+    private function assertBookableBranch(Clinic $clinic, ?Branch $branch): Branch
+    {
+        $bookable = $branch === null
+            ? $this->branchFor($clinic, null)
+            : $this->branches($clinic)->firstWhere('id', $branch->id);
+
+        if ($bookable === null) {
+            throw ApiException::make(
+                ApiErrorCode::CLINIC_CLOSED_THAT_DAY,
+                ClosedReason::BRANCH_INACTIVE->label(),
+                details: ['reason' => ClosedReason::BRANCH_INACTIVE->value],
+                http: 409,
+            );
+        }
+
+        return $bookable;
     }
 
     /*
@@ -705,22 +766,26 @@ class PatientBookingService
      *
      * @return array{full: bool, entry: WaitingListEntry|null}|null
      */
-    public function waitingListOffer(Clinic $clinic, string $date): ?array
+    public function waitingListOffer(Clinic $clinic, string $date, ?Branch $branch = null): ?array
     {
-        if (! $clinic->offersWaitingList()
+        // The list of the branch they are booking at; none where that branch
+        // keeps none (ELA-21).
+        $branch ??= $clinic->firstBranch();
+
+        if (! $branch->offersWaitingList()
             || ! $this->isWithinPatientWindow($clinic, $date)
             || $this->onlineClosedDays->isClosed($clinic, $date)
-            || ! $this->waitingList->isJoinable($clinic, $date)) {
+            || ! $this->waitingList->isJoinable($clinic, $date, $branch)) {
             return null;
         }
 
         $patient = $this->verifiedPatient($clinic);
 
         return [
-            'full' => $this->waitingList->isFull($clinic, $date),
-            'entry' => $patient === null ? null : $this->waitingList->entryFor($clinic, $patient, $date),
+            'full' => $this->waitingList->isFull($clinic, $date, $branch),
+            'entry' => $patient === null ? null : $this->waitingList->entryFor($clinic, $patient, $date, $branch),
             // Said on the page, before they tap — rather than a refusal after.
-            'left_too_often' => $patient !== null && $this->waitingList->hasLeftTooOften($clinic, $patient, $date),
+            'left_too_often' => $patient !== null && $this->waitingList->hasLeftTooOften($clinic, $patient, $date, $branch),
         ];
     }
 
@@ -731,9 +796,10 @@ class PatientBookingService
      * must really be full for this visit type. A list for a day with a free
      * slot would only keep somebody waiting for what they could book now.
      */
-    public function joinWaitingList(Clinic $clinic, string $name, int $visitTypeId, string $date): WaitingListEntry
+    public function joinWaitingList(Clinic $clinic, string $name, int $visitTypeId, string $date, ?Branch $branch = null): WaitingListEntry
     {
         $this->assertOpen($clinic);
+        $branch = $this->assertBookableBranch($clinic, $branch);
         $phone = $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
@@ -751,7 +817,7 @@ class PatientBookingService
             );
         }
 
-        $availability = $this->availability($clinic, $visitType, $date);
+        $availability = $this->availability($clinic, $visitType, $date, branch: $branch);
 
         if ($availability !== null && $availability->hasAvailableSlot()) {
             throw ApiException::make(
@@ -769,7 +835,7 @@ class PatientBookingService
             $this->patients->parsePhone($clinic, $phone),
         );
 
-        return $this->waitingList->join($clinic, $patient, $visitType, $date, BookingSource::PATIENT_WEB);
+        return $this->waitingList->join($clinic, $patient, $visitType, $date, BookingSource::PATIENT_WEB, branch: $branch);
     }
 
     /**

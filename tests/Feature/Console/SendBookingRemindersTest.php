@@ -127,8 +127,8 @@ class SendBookingRemindersTest extends TestCase
         $this->assertSame('queued', $upcoming->status);
         $this->assertSame('template', $upcoming->type);
 
-        // The turn alert carries the patient's name and nothing else.
-        $this->assertSame([$booking->patient->name], $upcoming->variables);
+        // The turn alert carries the patient's name and the branch.
+        $this->assertSame([$booking->patient->name, $booking->branch->name], $upcoming->variables);
 
         // The tracking link rides on its button, not in the body.
         $this->assertSame('booking/'.$booking->tracking_token, $upcoming->button_suffix);

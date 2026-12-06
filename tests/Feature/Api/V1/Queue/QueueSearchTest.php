@@ -51,6 +51,19 @@ class QueueSearchTest extends TestCase
     }
 
     /**
+     * An emergency's patient, named so no search here can find them: a
+     * random name could be a «سارة» as easily as anyone.
+     */
+    private function emergencyPatientId(): int
+    {
+        return Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'name' => 'حالة طوارئ',
+            'phone' => '+201099990000',
+        ])->id;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function search(string $term, array $query = []): array
@@ -134,6 +147,7 @@ class QueueSearchTest extends TestCase
             ->forClinic($this->clinic)
             ->at(Carbon::parse('2026-09-03 10:30', $this->clinic->timezone))
             ->create([
+                'patient_id' => $this->emergencyPatientId(),
                 'booking_kind' => BookingKind::EMERGENCY,
                 'status' => BookingStatus::ARRIVED,
                 'arrived_at' => now(),
@@ -206,6 +220,7 @@ class QueueSearchTest extends TestCase
         $this->booking('10:20', 'أحمد علي');
         $this->booking('11:00', 'سارة محمود');
         Booking::factory()->forClinic($this->clinic)->create([
+            'patient_id' => $this->emergencyPatientId(),
             'booking_kind' => BookingKind::EMERGENCY,
             'start_at' => null,
             'end_at' => null,

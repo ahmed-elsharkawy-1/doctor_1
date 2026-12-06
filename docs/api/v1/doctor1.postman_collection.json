@@ -2,7 +2,7 @@
     "info": {
         "_postman_id": "9e9a23e7-6658-3544-8b8d-b22cc3133382",
         "name": "Doctor 1 — Clinic Booking & Calendar API — v1.0.0",
-        "description": "The complete v1 API, consumed by the Flutter app.\n\n**This file is the source of truth.** The Postman collection is generated\nfrom it (`php artisan api:postman`), and a test fails if a registered route\nis missing here — so it cannot drift from the code.\n\n## The envelope\n\nEvery response is one of three shapes, including 404s and 500s:\n\n```\n{ \"status\": \"success\", \"message\": \"...\", \"data\": { } }\n{ \"status\": \"error\",   \"message\": \"...\", \"error\": { code, details, fields } }\n```\n\nBranch on `error.code` — a stable UPPER_SNAKE string — never on `message`,\nwhich is localised prose meant to be shown to the user as-is.\n\n## value + display\n\nAnything rendered as text arrives pre-formatted, driven by\n`Accept-Language`, so the client never re-implements Arabic formatting.\nUse `value` for logic, show `display`.\n\n## Clinic scope\n\nThe clinic comes from the token. **No endpoint accepts `clinic_id`.**\nAnother clinic's record returns 404, never its data.",
+        "description": "The complete v1 API, consumed by the Flutter app.\n\n**This file is the source of truth.** The Postman collection is generated\nfrom it (`php artisan api:postman`), and a test fails if a registered route\nis missing here — so it cannot drift from the code.\n\n## The envelope\n\nEvery response is one of three shapes, including 404s and 500s:\n\n```\n{ \"status\": \"success\", \"message\": \"...\", \"data\": { } }\n{ \"status\": \"error\",   \"message\": \"...\", \"error\": { code, details, fields } }\n```\n\nBranch on `error.code` — a stable UPPER_SNAKE string — never on `message`,\nwhich is localised prose meant to be shown to the user as-is.\n\n## value + display\n\nAnything rendered as text arrives pre-formatted, driven by\n`Accept-Language`, so the client never re-implements Arabic formatting.\nUse `value` for logic, show `display`.\n\n## Clinic scope\n\nThe clinic comes from the token. **No endpoint accepts `clinic_id`.**\nAnother clinic's record returns 404, never its data.\n\n## Branch scope\n\nA doctor can work at several branches (ELA-17). Send the branch the user\npicked as `X-Branch-Id: <id>` on every call; `GET /auth/me` lists the\nones this account works at (`branches`) and where it opens (`branch_id`).\nThe server decides: a branch the account can't use falls back to the\nlast one it used, then its first. **Every response carries the branch it\nacted on in `X-Branch-Id`**, so follow that header. No branches left:\n403 `BRANCH_NOT_ASSIGNED`. With one branch there is nothing to pick and\nthe header can be left out.\n\n**Booking follows the branch (ELA-18).** Slots, slot holds, new bookings,\nthe day strip, the calendar and the home screen all use the branch in\n`X-Branch-Id`: its hours and holidays, its bookings. To book at another of\nthe user's branches, send that branch's id. Editing a booking keeps it at\nits own branch. A deactivated branch offers no slots and refuses new\nbookings, emergencies included (`closed_reason: branch_inactive`).\n\n**So does the queue (ELA-19).** The queue search, the call list\n(`rebooking-list`), postpone candidates and an emergency delay all work on\nthe branch in `X-Branch-Id`: each branch is its own waiting room, and a\ndelay moves only the delayed patient's branch. A patient's history keeps\nevery branch, each visit with its `branch`. A team member reaches a booking\nby id only at her own branches; another's is 404.\n\n**And the waiting list (ELA-21).** A list belongs to one branch on one\nday: `waiting-list` reads and adds to the list of the branch in\n`X-Branch-Id`, and `enabled` is that branch's own switch (under the\nclinic's). The daily cap is counted per branch. Booking a patient from a\nlist must be at that list's branch (`WAITING_LIST_WRONG_BRANCH`).\n`PUT /branches/{id}/waiting-list` switches a branch's list; off with\npatients waiting answers `BRANCH_WAITING_LIST_HAS_PATIENTS` (409, count in\n`error.details.waiting_count`) until sent again with `confirm: true`.\nNobody is removed.",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
     "auth": {
@@ -416,10 +416,302 @@
                                 "{day}"
                             ]
                         },
-                        "description": "Replaces the whole day — send every period you want kept. Period ids are\n**not stable** across a save; never hold onto one. Closing a day drops\nits periods whatever you send.\n\n**A period may run past midnight.** An `end_time` earlier than its\n`start_time` (`19:00` → `03:00`) closes the next morning, and every\nbooking in it — the 01:00 ones included — belongs to *this* day. It\nmust close by `06:00`. While it is open nothing else may start before\nits close: not another period on this day, and not the next day.\nSuch a period comes back with `ends_next_day: true`.",
+                        "description": "Replaces the whole day — send every period you want kept. Period ids are\n**not stable** across a save; never hold onto one. Closing a day drops\nits periods whatever you send.\n\n**A period may run past midnight.** An `end_time` earlier than its\n`start_time` (`19:00` → `03:00`) closes the next morning, and every\nbooking in it — the 01:00 ones included — belongs to *this* day. It\nmust close by `06:00`. While it is open nothing else may start before\nits close: not another period on this day, and not the next day.\nSuch a period comes back with `ends_next_day: true`.\n\n**Per branch (ELA-20).** This edits the week of the branch in\n`X-Branch-Id`. The doctor is at one branch at a time: a period that\noverlaps one at another branch the same day is refused with\n`SCHEDULE_BRANCH_CONFLICT` (409), naming the branch in\n`error.details`. A gap shorter than 30 minutes between two branches is\nsaved, and listed in `short_gaps` for the app to warn about.\n`bookings_outside_hours` counts upcoming bookings that day that the new\nhours leave out. They are not moved.",
                         "body": {
                             "mode": "raw",
                             "raw": "{\n    \"is_open\": true,\n    \"periods\": [\n        {\n            \"start_time\": \"13:00\",\n            \"end_time\": \"15:00\"\n        },\n        {\n            \"start_time\": \"17:00\",\n            \"end_time\": \"21:00\"\n        }\n    ]\n}\n",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "The doctor's branches",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/branches",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "branches"
+                            ]
+                        },
+                        "description": "Every branch, active or not, in the doctor's order (ELA-16). Address,\nlocation and phone are what patients see: the branch's own, or the\nclinic's where it has none. Any team member can read this."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add a branch",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/branches",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "branches"
+                            ]
+                        },
+                        "description": "Needs `branches.manage`. Refused with `BRANCH_ADDING_DISABLED` (403)\nuntil multi-branch is switched on, and `BRANCH_DUPLICATE_NAME` (409)\nwhen the name is taken.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"name\": \"\",\n    \"address\": \"\"\n}\n",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Edit a branch",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/branches/{branch}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "branches",
+                                "{branch}"
+                            ]
+                        },
+                        "description": "Needs `branches.manage`. Applies to new messages and pages only.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"name\": \"\",\n    \"address\": \"\"\n}\n",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Stop new bookings at a branch",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/branches/{branch}/deactivate",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "branches",
+                                "{branch}",
+                                "deactivate"
+                            ]
+                        },
+                        "description": "Needs `branches.manage`. Existing bookings stay and run as usual;\nnothing is cancelled. The last active branch can't be deactivated\n(`BRANCH_LAST_ACTIVE`, 409)."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Switch a branch's waiting list on or off",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/branches/{branch}/waiting-list",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "branches",
+                                "{branch}",
+                                "waiting-list"
+                            ]
+                        },
+                        "description": "Needs `branches.manage` (ELA-21). Under the clinic's own switch. Off\nstops new joins only: everyone waiting stays until their day ends and\ncan still be booked. Off with patients waiting answers\n`BRANCH_WAITING_LIST_HAS_PATIENTS` (409) with `error.details.waiting_count`\nuntil sent again with `confirm: true`.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"enabled\": false\n}\n",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Take bookings at a branch again",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/branches/{branch}/activate",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "branches",
+                                "{branch}",
+                                "activate"
+                            ]
+                        },
+                        "description": "Take bookings at a branch again"
+                    },
+                    "response": []
+                },
+                {
+                    "name": "The clinic team",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/team",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "team"
+                            ]
+                        },
+                        "description": "The doctor first, then every team member with the branches they work\nat and the extra permissions they hold (ELA-17). Needs `team.manage`,\nwhich only the doctor has."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Set a member's branches and permissions",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/team/{member}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "team",
+                                "{member}"
+                            ]
+                        },
+                        "description": "Replaces both lists. At least one branch of this clinic\n(`TEAM_BRANCH_REQUIRED`). The doctor's own row can't be changed\n(`TEAM_MEMBER_IS_OWNER`, 409). Applies on the member's next request.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"branch_ids\": [],\n    \"permissions\": []\n}\n",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1281,6 +1573,93 @@
             "description": "Delaying today's appointments when the doctor is held up",
             "item": [
                 {
+                    "name": "Who an emergency delay could move, by branch",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/emergency/branches?date=&branch_ids[]=",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "emergency",
+                                "branches"
+                            ],
+                            "query": [
+                                {
+                                    "key": "date",
+                                    "value": "",
+                                    "description": "",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "branch_ids[]",
+                                    "value": "",
+                                    "description": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "ELA-22. The patients still to come with a time on that day (today by\ndefault), grouped by branch: the branches in `branch_ids`, or every\nbranch this account works at. Anyone already with the doctor is never\nlisted. Also returns the delay `options`."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Delay one or more branches, each by its own time",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/emergency/branches",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "emergency",
+                                "branches"
+                            ]
+                        },
+                        "description": "ELA-22. Each branch moves from its first patient still to come by its\nown `minutes` (one of the options), leaving out `exclude_booking_ids`;\na gap in the day absorbs part of the delay, as with a single delay.\nOnly this account's branches. Moved patients are messaged. A repeat of\nthe same request within moments is answered with the first result\n(`replayed: true`).",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"branches\": []\n}\n",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
                     "name": "The delays offered",
                     "request": {
                         "method": "GET",
@@ -1474,6 +1853,91 @@
             "name": "Messaging",
             "description": "WhatsApp template previews and log-driver sends",
             "item": [
+                {
+                    "name": "What a cancellation of those days would cover, by branch",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/bulk-cancellations?dates[]=&branch_ids[]=",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "bulk-cancellations"
+                            ],
+                            "query": [
+                                {
+                                    "key": "dates[]",
+                                    "value": "",
+                                    "description": "",
+                                    "disabled": false
+                                },
+                                {
+                                    "key": "branch_ids[]",
+                                    "value": "",
+                                    "description": "",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "ELA-22. The bookings still to come on `dates` (today or later, at most\n14), grouped by branch: the branches in `branch_ids`, or every branch\nthis account works at. Earlier today, a booked patient whose time has\npassed is left out (a no-show, not a cancellation); one who has\narrived is listed."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Cancel those days at those branches",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/bulk-cancellations",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "bulk-cancellations"
+                            ]
+                        },
+                        "description": "ELA-22. Cancels the `booking_ids` listed by GET and left ticked, that\nare still to come there. A booking made since the GET is not among\nthem and is left as it is (`unlisted_count` counts those and the\nunticked). Each is cancelled for an emergency (never a no-show) and\nsent the cancellation apology, whose \"book again\" opens on its own\nbranch. A second identical request cancels and sends nothing again.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"dates\": [],\n    \"booking_ids\": []\n}\n",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
                 {
                     "name": "List active WhatsApp templates",
                     "request": {
@@ -1820,7 +2284,7 @@
                             }
                         ],
                         "url": {
-                            "raw": "{{base_url}}/api/v1/reviews?rating=&page=&per_page=",
+                            "raw": "{{base_url}}/api/v1/reviews?branch_id=&rating=&page=&per_page=",
                             "host": [
                                 "{{base_url}}"
                             ],
@@ -1830,6 +2294,12 @@
                                 "reviews"
                             ],
                             "query": [
+                                {
+                                    "key": "branch_id",
+                                    "value": "",
+                                    "description": "One branch (Phase 8). Left out: \"all branches\", every branch this\naccount works at. `404 BRANCH_NOT_FOUND` for one it does not.\n",
+                                    "disabled": true
+                                },
                                 {
                                     "key": "rating",
                                     "value": "",
@@ -1850,7 +2320,7 @@
                                 }
                             ]
                         },
-                        "description": "The whole reviews screen in one request.\n\n- `summary` is the card at the top: **every** review the clinic has,\n  never narrowed by `rating` or the page, so it does not change when a\n  chip is tapped. `satisfied_percent` is (very_good + good) ÷ total,\n  rounded; null while there are no reviews yet.\n- `items` is one page of the list, newest first, narrowed by `rating`.\n  Reviews without a comment are included (`comment: null`).\n- `meta.total` is the count under the current filter (\"راضي · 28 تقييم\").\n\nRatings are filtered and returned by their fixed `value`\n(`very_good`, `good`, `bad`); show the `display` text, which is\n\"راضي جدًا\", \"راضي\" and \"بعض الملاحظات\".\n\nEach item carries everything the details sheet shows — the whole\ncomment (shorten it on screen for the list), the visit, and the\npatient's **unmasked** phone for the call and WhatsApp buttons — so the\nsheet needs no further request."
+                        "description": "The whole reviews screen in one request.\n\n- With `branch_id` (Phase 8), everything below is that branch's: a\n  review belongs to its visit's branch.\n- `summary` is the card at the top: **every** review the clinic has,\n  never narrowed by `rating` or the page, so it does not change when a\n  chip is tapped. `satisfied_percent` is (very_good + good) ÷ total,\n  rounded; null while there are no reviews yet.\n- `items` is one page of the list, newest first, narrowed by `rating`.\n  Reviews without a comment are included (`comment: null`).\n- `meta.total` is the count under the current filter (\"راضي · 28 تقييم\").\n\nRatings are filtered and returned by their fixed `value`\n(`very_good`, `good`, `bad`); show the `display` text, which is\n\"راضي جدًا\", \"راضي\" and \"بعض الملاحظات\".\n\nEach item carries everything the details sheet shows — the whole\ncomment (shorten it on screen for the list), the visit, and the\npatient's **unmasked** phone for the call and WhatsApp buttons — so the\nsheet needs no further request."
                     },
                     "response": []
                 }
@@ -1875,7 +2345,7 @@
                             }
                         ],
                         "url": {
-                            "raw": "{{base_url}}/api/v1/reports/revenue",
+                            "raw": "{{base_url}}/api/v1/reports/revenue?branch_id=",
                             "host": [
                                 "{{base_url}}"
                             ],
@@ -1884,6 +2354,14 @@
                                 "v1",
                                 "reports",
                                 "revenue"
+                            ],
+                            "query": [
+                                {
+                                    "key": "branch_id",
+                                    "value": "",
+                                    "description": "One branch (Phase 8). Left out: \"all branches\", every branch this\naccount works at. `404 BRANCH_NOT_FOUND` for one it does not.\n",
+                                    "disabled": true
+                                }
                             ]
                         },
                         "description": "Three periods, each already compared against **the same span** of the\nprevious one: on the 8th, `this_month` covers 8 days and is compared\nagainst the first 8 days of last month.\n\nCounts completed visits only, at the price recorded when each was\nbooked. With fixed prices and no payment tracking in v1 this is\n*expected* revenue, not cash collected — label the screen accordingly."
@@ -1905,7 +2383,7 @@
                             }
                         ],
                         "url": {
-                            "raw": "{{base_url}}/api/v1/reports/retention?period=this_month",
+                            "raw": "{{base_url}}/api/v1/reports/retention?branch_id=&period=this_month",
                             "host": [
                                 "{{base_url}}"
                             ],
@@ -1917,6 +2395,12 @@
                             ],
                             "query": [
                                 {
+                                    "key": "branch_id",
+                                    "value": "",
+                                    "description": "One branch (Phase 8). Left out: \"all branches\", every branch this\naccount works at. `404 BRANCH_NOT_FOUND` for one it does not.\n",
+                                    "disabled": true
+                                },
+                                {
                                     "key": "period",
                                     "value": "this_month",
                                     "description": "",
@@ -1924,7 +2408,7 @@
                                 }
                             ]
                         },
-                        "description": "Cohort-based: the cohort is patients whose **first** completed visit\nfell in the period, and the rate is how many came back.\n\n`maturing_count` matters — a patient seen last week has not \"never\nreturned\", she just has not returned *yet*. Show it separately from\n`first_visit_only_count` or the first month's number is meaningless."
+                        "description": "Cohort-based: the cohort is patients whose **first** completed visit\nfell in the period, and the rate is how many came back.\n\nWith `branch_id`, the cohort is those whose first visit was at that\nbranch, and one came back if she came back to any branch.\n`visits_in_period` and `total_patients` are that branch's: the patients\nwith a completed visit there, so branches do not add up to the clinic.\n\n`maturing_count` matters — a patient seen last week has not \"never\nreturned\", she just has not returned *yet*. Show it separately from\n`first_visit_only_count` or the first month's number is meaningless."
                     },
                     "response": []
                 },

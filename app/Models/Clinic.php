@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\BookingStatus;
 use App\Enums\DayOfWeek;
+use App\Support\BranchName;
 use Database\Factories\ClinicFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -62,6 +63,20 @@ class Clinic extends Model
      */
     protected static function booted(): void
     {
+        // Every clinic has at least one branch (ELA-16). Kept on the model,
+        // like the slug redirect below, so no way of creating a clinic (the
+        // panel, onboarding, a seeder, a factory) can leave one without it.
+        static::created(function (self $clinic): void {
+            $clinic->branches()->create([
+                'name' => BranchName::forFirstBranch($clinic->address, $clinic->city, $clinic->name),
+                'is_active' => true,
+                // The clinic's own list, which the operator's switch decides;
+                // branches added later start without one (ELA-21).
+                'waiting_list_enabled' => true,
+                'sort_order' => 0,
+            ]);
+        });
+
         static::updated(function (self $clinic): void {
             if (! $clinic->wasChanged('slug')) {
                 return;
@@ -181,20 +196,22 @@ class Clinic extends Model
      * period — never before `daily_reminder_earliest`, and never later than
      * the clinic's own time. A closed day keeps the clinic's time; nobody is
      * booked on it anyway.
+     *
+     * With branches, the day opens when the earliest branch open that day
+     * does: one reminder run covers them all, and a later branch's patients
+     * are simply reminded earlier than they need be.
      */
     public function dailyReminderAt(Carbon $day): Carbon
     {
         $date = $day->toDateString();
         $set = Carbon::parse($date.' '.$this->reminderTime(), $this->timezone);
 
-        $schedule = $this->scheduleFor(DayOfWeek::fromDate($day));
-        $first = $schedule?->is_open ? $schedule->periods->first() : null;
+        $opens = $this->opensOn($day);
 
-        if ($first === null) {
+        if ($opens === null) {
             return $set;
         }
 
-        [$opens] = $first->boundsOn(Carbon::parse($date, $this->timezone), $this->timezone);
         $lead = $opens->copy()->subHours(max(0, (int) config('clinic.defaults.daily_reminder_lead_hours', 6)));
 
         if ($lead->gte($set)) {
@@ -332,7 +349,22 @@ class Clinic extends Model
     /** @return BelongsToMany<User, $this> */
     public function staff(): BelongsToMany
     {
-        return $this->belongsToMany(User::class)->withTimestamps();
+        // Through ClinicUser, so a link made from this side still takes the
+        // account's owner flag.
+        return $this->belongsToMany(User::class)
+            ->using(ClinicUser::class)
+            ->withPivot('id', 'is_owner')
+            ->withTimestamps();
+    }
+
+    /**
+     * Every branch, active or not, in the doctor's order.
+     *
+     * @return HasMany<Branch, $this>
+     */
+    public function branches(): HasMany
+    {
+        return $this->hasMany(Branch::class)->orderBy('sort_order')->orderBy('id');
     }
 
     /** @return HasMany<ClinicPhoto, $this> */
@@ -421,10 +453,68 @@ class Clinic extends Model
         return $this->hasMany(ClinicSlugRedirect::class);
     }
 
+    /**
+     * When the first active branch open on this day opens, or null when
+     * none is.
+     */
+    private function opensOn(Carbon $day): ?Carbon
+    {
+        $date = Carbon::parse($day->toDateString(), $this->timezone);
+        $earliest = null;
+
+        foreach ($this->branches()->active()->get() as $branch) {
+            $schedule = $branch->scheduleFor(DayOfWeek::fromDate($date));
+            $first = $schedule?->is_open ? $schedule->periods->first() : null;
+
+            if ($first === null || $branch->isClosedOn($date)) {
+                continue;
+            }
+
+            [$opens] = $first->boundsOn($date, $this->timezone);
+            $earliest = $earliest === null ? $opens : $earliest->min($opens);
+        }
+
+        return $earliest;
+    }
+
     public function scheduleFor(DayOfWeek $day): ?ClinicSchedule
     {
-        return $this->schedules()->where('day_of_week', $day->value)->first();
+        // The first branch's week. Until booking is per branch (ELA-18) a
+        // clinic has that one branch only, so this is the clinic's week;
+        // per-branch code asks Branch::scheduleFor() instead.
+        return $this->schedules()
+            ->where('day_of_week', $day->value)
+            ->where('branch_id', $this->firstBranchId())
+            ->first();
     }
+
+    /**
+     * The branch every clinic was given, where its week and address have
+     * always lived.
+     */
+    public function firstBranch(): ?Branch
+    {
+        $id = $this->firstBranchId();
+
+        return $id === null ? null : Branch::query()->find($id);
+    }
+
+    /**
+     * Asked for on every slot and calendar day, and it never changes: a
+     * branch is deactivated, never deleted. Looked up once per model.
+     */
+    public function firstBranchId(): ?int
+    {
+        if ($this->firstBranchId === null) {
+            $id = $this->branches()->reorder()->min('id');
+            $this->firstBranchId = $id === null ? null : (int) $id;
+        }
+
+        return $this->firstBranchId;
+    }
+
+    /** @var int|null see firstBranchId() */
+    private ?int $firstBranchId = null;
 
     /**
      * The clinic day it is now, at midnight in the clinic's timezone.
@@ -445,12 +535,23 @@ class Clinic extends Model
         $today = Carbon::parse($now->toDateString(), $this->timezone);
         $yesterday = Carbon::parse($now->copy()->subDay()->toDateString(), $this->timezone);
 
-        $overnight = $this->scheduleFor(DayOfWeek::fromDate($yesterday))?->overnightPeriod();
+        // Last night's evening at whichever active branch the doctor worked
+        // it, in one query: the hours never let two branches run past
+        // midnight the same night.
+        $lastNight = ClinicSchedule::query()
+            ->where('clinic_id', $this->id)
+            ->where('day_of_week', DayOfWeek::fromDate($yesterday)->value)
+            ->where('is_open', true)
+            ->whereHas('branch', fn (Builder $query) => $query->where('is_active', true))
+            ->with(['periods', 'branch'])
+            ->get();
 
-        if ($overnight !== null && $now->format('H:i') < $overnight->endTime()) {
-            $wasHoliday = $this->holidays()->whereDate('date', $yesterday->toDateString())->exists();
+        foreach ($lastNight as $schedule) {
+            $overnight = $schedule->overnightPeriod();
 
-            return $wasHoliday ? $today : $yesterday;
+            if ($overnight !== null && $now->format('H:i') < $overnight->endTime()) {
+                return $schedule->branch->isClosedOn($yesterday) ? $today : $yesterday;
+            }
         }
 
         // Past the end of the clinic day, whatever is still waiting is over.
@@ -483,7 +584,10 @@ class Clinic extends Model
      */
     public function workingDaysLabel(): ?string
     {
+        // The first branch's week, the clinic's own before branches; the
+        // public page lists each branch's when there are more (ELA-18).
         $openDays = $this->schedules
+            ->where('branch_id', $this->firstBranchId())
             ->where('is_open', true)
             ->sortBy(fn (ClinicSchedule $day): int => $day->day_of_week->value);
 

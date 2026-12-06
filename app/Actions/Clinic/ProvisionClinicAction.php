@@ -65,7 +65,8 @@ class ProvisionClinicAction
      */
     private function seedWeek(Clinic $clinic): void
     {
-        $existing = $clinic->schedules()->pluck('day_of_week')->all();
+        // The first branch's week, which the rows below are created in.
+        $existing = $clinic->schedules()->where('branch_id', $clinic->firstBranchId())->pluck('day_of_week')->all();
 
         foreach (DayOfWeek::week() as $day) {
             if (in_array($day, $existing, true) || in_array($day->value, $existing, true)) {
@@ -123,6 +124,8 @@ class ProvisionClinicAction
             'email' => 'clinic-'.$clinic->id.'@doctor1.local',
             'password' => $password,
             'role' => UserRole::CLINIC,
+            // The one shared login is the doctor's as much as anyone's.
+            'is_owner' => true,
             'phone' => $phone,
             'locale' => config('clinic.api.default_locale'),
             'is_active' => $clinic->is_active,

@@ -409,7 +409,7 @@ class WaitingListTest extends TestCase
         $this->assertSame([WhatsAppMessagingService::WAITING_LIST_SLOT_BOOKED_KEY], $keys);
 
         $message = OutboundMessage::query()->where('booking_id', $booking->id)->sole();
-        $this->assertCount(5, $message->variables);
+        $this->assertCount(6, $message->variables);
         $this->assertSame('booking/'.$booking->tracking_token, $message->button_suffix);
     }
 
