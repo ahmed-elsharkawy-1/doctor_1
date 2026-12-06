@@ -2170,6 +2170,52 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    put:
+      tags: [Patients]
+      summary: Correct a patient's name and phone
+      description: |
+        Saves both fields. The answer is the whole patient file, the same as
+        `GET /patients/{patient}`.
+
+        Patients are matched on their phone, so a number that already belongs
+        to another patient at this clinic is refused with `DUPLICATE_PHONE`;
+        `details` names that patient (`patient_id`, `name`, `code`). The two
+        files are never merged. The code, the visit history and WhatsApp
+        consent stay with the patient. Each change is kept, old and new,
+        with who made it. Needs the `bookings.manage` ability
+        (doctor and secretary).
+      operationId: updatePatient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, phone]
+              properties:
+                name: { type: string, maxLength: 255, example: "منى أحمد" }
+                phone: { type: string, maxLength: 32, example: "01098765432" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/PatientFile" }
+        "404":
+          description: "`PATIENT_NOT_FOUND`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422":
+          description: "Validation failed, `INVALID_PHONE_NUMBER`, or `DUPLICATE_PHONE`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
   /patients/{patient}/online-booking:
     parameters:
@@ -3332,6 +3378,28 @@ components:
               description: Bookings the clinic made, any status.
         online_booking: { $ref: "#/components/schemas/OnlineBookingStatus" }
         whatsapp: { $ref: "#/components/schemas/WhatsAppConsent" }
+        detail_changes:
+          type: array
+          description: |
+            Every change to the name or phone, newest first. A side that did
+            not change is null (`old_name`/`new_name`, or `old_phone`/`new_phone`).
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              old_name: { type: [string, "null"] }
+              new_name: { type: [string, "null"] }
+              old_phone: { oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }] }
+              new_phone: { oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }] }
+              source:
+                allOf: [{ $ref: "#/components/schemas/Display" }]
+                description: "`patient_page`, or `booking` when a corrected name was confirmed while booking"
+              changed_by:
+                type: [object, "null"]
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+              changed_at: { $ref: "#/components/schemas/Display" }
         visits:
           type: array
           description: Newest first, cancellations and no-shows included.

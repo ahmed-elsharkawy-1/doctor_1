@@ -61,4 +61,30 @@ return [
         ],
         'stopped_reply' => 'WhatsApp messages to your number are stopped ✅ You will not get confirmations or reminders any more. To turn them back on, contact the clinic.',
     ],
+
+    // Correcting a patient's name and phone from their page.
+    'edit' => [
+        'open' => 'Edit name or phone',
+        'name' => 'Name',
+        'phone' => 'Mobile number',
+        'save' => 'Save',
+        'cancel' => 'Cancel',
+        'saved' => 'Patient details saved',
+        'phone_taken' => 'This number already belongs to :name (:code)',
+        'phone_taken_unknown' => 'This number already belongs to another patient',
+        'name_required' => 'Enter the patient\'s name',
+        'phone_required' => 'Enter the mobile number',
+    ],
+
+    // The history of name and phone changes, on the patient's page.
+    'changes' => [
+        'title' => 'Name and phone changes',
+        'name' => 'Name',
+        'phone' => 'Phone',
+        'by' => 'by :name',
+        'source' => [
+            'patient_page' => 'From the patient page',
+            'booking' => 'While booking',
+        ],
+    ],
 ];
