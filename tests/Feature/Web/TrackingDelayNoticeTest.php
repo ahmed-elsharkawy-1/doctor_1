@@ -16,8 +16,10 @@ use Tests\TestCase;
  *
  * The estimate is now + the minutes of everyone ahead, so each test sets the
  * clock and the bookings ahead to make the lateness exactly what it needs:
- * shown delay = (estimate − appointment) − reduction (30), rounded to 5,
- * shown only when more than the threshold (15).
+ * delay = (estimate − appointment) − reduction (30), rounded to 5. The notice
+ * shows only when that is more than the threshold (15), and the expected time
+ * is the appointment + the delay. The delay itself is never displayed:
+ * patients read a length («ساعتين») as the time left to wait.
  */
 class TrackingDelayNoticeTest extends TestCase
 {
@@ -64,7 +66,7 @@ class TrackingDelayNoticeTest extends TestCase
         return $this->booking('09:00');
     }
 
-    public function test_a_long_delay_shows_the_notice_with_the_reduced_delay_and_times(): void
+    public function test_a_long_delay_shows_the_notice_with_the_booked_and_expected_times(): void
     {
         // Three visits of 20 ahead at 10:00: estimate 11:00, an hour after 10:00.
         $this->now('10:00');
@@ -77,12 +79,35 @@ class TrackingDelayNoticeTest extends TestCase
         $this->get($mine->trackingUrl())
             ->assertOk()
             ->assertSee(__('booking.tracking.delay_title'))
-            ->assertSee(DelayLabel::for(30))
             ->assertSeeInOrder([
                 __('booking.tracking.delay_previous'), '10:00 '.__('booking.tracking.am'),
                 __('booking.tracking.delay_expected'), '10:30 '.__('booking.tracking.am'),
             ])
             ->assertSee(__('booking.tracking.delay_note'));
+    }
+
+    public function test_the_notice_names_times_never_a_length_of_delay(): void
+    {
+        // Patients read «تأخير ساعتين» as "two hours to go", so only the
+        // booked time and the expected one are shown.
+        $mine = $this->lateBy(120);
+
+        $response = $this->get($mine->trackingUrl())
+            ->assertOk()
+            ->assertDontSee(DelayLabel::for(90))
+            ->assertDontSee(DelayLabel::for(90, 'en'))
+            ->assertDontSee(trans_choice('booking.delay.minutes', 90))
+            // Gap 120 − 30 = 90: expected 10:30.
+            ->assertSeeInOrder([
+                __('booking.tracking.delay_previous'), '9:00 '.__('booking.tracking.am'),
+                __('booking.tracking.delay_expected'), '10:30 '.__('booking.tracking.am'),
+            ]);
+
+        // The headline is the sentence and nothing else — no number of any
+        // kind beside it, whatever its wording.
+        $this->assertMatchesRegularExpression('/<div class="late-head">.*?<p>(.*?)<\/p>/s', $response->getContent());
+        preg_match('/<div class="late-head">.*?<p>(.*?)<\/p>/s', $response->getContent(), $headline);
+        $this->assertSame(e(__('booking.tracking.delay_title')), trim($headline[1]));
     }
 
     public function test_a_patient_in_the_clinic_sees_the_estimate_without_the_margin(): void
@@ -96,7 +121,6 @@ class TrackingDelayNoticeTest extends TestCase
         // Gap 60, nothing taken off: expected 11:00.
         $this->get($mine->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(60))
             ->assertSeeInOrder([__('booking.tracking.delay_expected'), '11:00 '.__('booking.tracking.am')]);
     }
 
@@ -136,7 +160,6 @@ class TrackingDelayNoticeTest extends TestCase
         // Estimate 12:20, gap 60 − 30 = 30: 11:50 has gone, so it says 12:00.
         $this->get($mine->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(40))
             ->assertSeeInOrder([__('booking.tracking.delay_expected'), '12:00 '.__('booking.tracking.pm')])
             ->assertSee(__('booking.tracking.delay_note'));
     }
@@ -150,7 +173,6 @@ class TrackingDelayNoticeTest extends TestCase
         // Estimate 12:23, gap 63 − 30 = 33, rounded 35: 11:55 has gone.
         $this->get($mine->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(45))
             ->assertSeeInOrder([__('booking.tracking.delay_expected'), '12:05 '.__('booking.tracking.pm')]);
     }
 
@@ -412,16 +434,16 @@ class TrackingDelayNoticeTest extends TestCase
         // 50 − 30 = 20: shown, expected 09:20.
         $this->get($this->lateBy(50)->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(20))
             ->assertSee('9:20 '.__('booking.tracking.am'));
     }
 
     public function test_the_delay_is_rounded_to_five_minutes(): void
     {
-        // 48 − 30 = 18 → 20, shown.
+        // 48 − 30 = 18 → 20, shown: expected 09:20.
         $this->get($this->lateBy(48)->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(20));
+            ->assertSee(__('booking.tracking.delay_title'))
+            ->assertSeeInOrder([__('booking.tracking.delay_expected'), '9:20 '.__('booking.tracking.am')]);
     }
 
     public function test_rounding_down_can_drop_it_under_the_threshold(): void
@@ -432,14 +454,13 @@ class TrackingDelayNoticeTest extends TestCase
             ->assertDontSee(__('booking.tracking.delay_title'));
     }
 
-    /** Hours and minutes in words, not a pile of minutes. */
-    public function test_a_long_delay_reads_as_hours_and_minutes(): void
+    public function test_a_long_delay_shows_the_expected_time(): void
     {
-        // 130 − 30 = 100: "ساعة و40 دقيقة", never "100 دقيقة".
+        // 130 − 30 = 100: expected 10:40.
         $this->get($this->lateBy(130)->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(100))
-            ->assertDontSee(__('messages.minutes', ['count' => 100]));
+            ->assertSee(__('booking.tracking.delay_title'))
+            ->assertSeeInOrder([__('booking.tracking.delay_expected'), '10:40 '.__('booking.tracking.am')]);
     }
 
     public function test_each_clinic_can_set_its_own_reduction_and_threshold(): void
@@ -452,7 +473,6 @@ class TrackingDelayNoticeTest extends TestCase
         // 45 − 10 = 35, more than 5: expected 09:35.
         $this->get($this->lateBy(45)->trackingUrl())
             ->assertOk()
-            ->assertSee(DelayLabel::for(35))
             ->assertSee('9:35 '.__('booking.tracking.am'));
     }
 

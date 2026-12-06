@@ -121,7 +121,7 @@ return [
         'arrive_by_note' => 'That is :lead before your appointment (:time), so you do not miss your turn.',
         'arrive_late_title' => 'Your appointment was at',
         'arrive_late_note' => 'Please come right away so you do not miss your turn.',
-        'delay_title' => 'The clinic is running late by about',
+        'delay_title' => 'The clinic is running behind schedule',
         'delay_previous' => 'Your original appointment',
         'delay_expected' => 'Expected to go in',
         'delay_note' => 'Please be at the clinic before your expected time so you do not miss your turn.',
