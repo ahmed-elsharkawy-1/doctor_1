@@ -181,8 +181,7 @@
         }
 
         /* One line on a phone: the script under the notice shrinks the text only
-           as far as this sentence needs ("…حوالي ساعة" stays large, "…3 ساعات
-           و45 دقيقة" gets smaller), never below 11px. */
+           as far as this sentence needs, never below 11px. */
         .late-head {
             display: flex;
             align-items: center;
@@ -193,19 +192,6 @@
         }
         .late-head p { min-width: 0; }
         .late-head svg { flex: 0 0 auto; width: 1.15em; height: 1.15em; }
-        /* Part of the sentence: it follows "حوالي" and wraps with the words. */
-        .late-badge {
-            display: inline-block;
-            margin-inline-start: 3px;
-            background: var(--surface);
-            color: var(--late);
-            border-radius: 999px;
-            padding: 0 8px;
-            font-size: 0.92em;
-            font-weight: 800;
-            line-height: 1.75;
-            white-space: nowrap;
-        }
 
         .late-times { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
         .late-box {
@@ -361,17 +347,16 @@
     {{-- The headline: a ring that fills as the patient moves up --}}
     <section class="card stage @if ($delay || $arrival) has-delay @endif">
         {{-- The clinic is running late for this patient (TrackingDelayService):
-             by how much, their appointment, and when they can now expect to go
-             in. Sits on top of the queue it explains. --}}
+             their appointment and when they can now expect to go in — never
+             the length of the delay. Sits on top of the queue it explains. --}}
         @if ($delay)
             <div class="late">
                 <div class="late-head">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                    <p>
-                        {{ __('booking.tracking.delay_title') }}
-                        {{-- "ساعة و40 دقيقة" rather than "100 دقيقة". --}}
-                        <span class="late-badge">{{ \App\Support\DelayLabel::for($delay->minutes) }}</span>
-                    </p>
+                    {{-- No length of delay here: patients read «تأخير ساعتين» as
+                         "two hours to go". The two clock times below say it
+                         without a number to misread. --}}
+                    <p>{{ __('booking.tracking.delay_title') }}</p>
                 </div>
 
                 <div class="late-times">
@@ -398,7 +383,7 @@
                 @endif
 
                 <script>
-                    // Keep the sentence with its delay, and the alert, each on one
+                    // Keep the headline and the alert each on one
                     // line on a phone: shrink from the normal size in half-pixel
                     // steps until it fits, never below a readable minimum. A screen
                     // narrower still wraps rather than cutting the text off.

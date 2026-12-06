@@ -53,6 +53,7 @@ class PatientBookingService
         private readonly OnlineBookingService $onlineBooking,
         private readonly WaitingListService $waitingList,
         private readonly SystemSettings $settings,
+        private readonly OnlineClosedDayService $onlineClosedDays,
     ) {}
 
     /*
@@ -184,9 +185,34 @@ class PatientBookingService
         return $merged;
     }
 
+    /**
+     * The patient's window at this branch. A day the clinic closed to website
+     * bookings reads as closed here — and only here: the secretary's screens
+     * still see it open.
+     */
     public function days(Clinic $clinic, ?Branch $branch = null): array
     {
-        return $this->dayWindow->window($clinic, $clinic->patientBookingWindowDays(), $branch);
+        $days = $this->dayWindow->window($clinic, $clinic->patientBookingWindowDays(), $branch);
+
+        if ($days === []) {
+            return $days;
+        }
+
+        $closed = $this->onlineClosedDays->closedBetween(
+            $clinic,
+            $days[0]['date']->toDateString(),
+            end($days)['date']->toDateString(),
+        );
+
+        return array_map(static function (array $day) use ($closed): array {
+            $isOnlineClosed = $day['is_open'] && $closed->has($day['date']->toDateString());
+
+            return [
+                ...$day,
+                'is_open' => $day['is_open'] && ! $isOnlineClosed,
+                'is_online_closed' => $isOnlineClosed,
+            ];
+        }, $days);
     }
 
     /**
@@ -208,8 +234,7 @@ class PatientBookingService
      * The branch asked for (the page's `?b=`, or the patient's pick) if a
      * patient can book there; otherwise the first that can be. Null only
      * when no branch takes bookings at all.
-     */
-    /**
+     *
      * @param  Collection<int, Branch>|null  $branches  this request's branches(), if already read
      */
     public function branchFor(Clinic $clinic, ?int $branchId, ?Collection $branches = null): ?Branch
@@ -281,7 +306,8 @@ class PatientBookingService
         ?string $holdToken = null,
         ?Branch $branch = null,
     ): ?DayAvailability {
-        if (! $this->isWithinPatientWindow($clinic, $date)) {
+        if (! $this->isWithinPatientWindow($clinic, $date)
+            || $this->onlineClosedDays->isClosed($clinic, $date)) {
             return null;
         }
 
@@ -314,8 +340,10 @@ class PatientBookingService
         }
 
         return array_map(function (array $day) use ($clinic, $visitType, $branch): array {
+            // days() has already closed the days the clinic shut to the
+            // website, so this skips asking again for each one.
             $availability = $day['is_open']
-                ? $this->availability($clinic, $visitType, $day['date']->toDateString(), branch: $branch)
+                ? $this->slots->for($clinic, $day['date']->copy()->startOfDay(), $visitType, null, null, $branch)
                 : null;
 
             $free = $availability === null
@@ -573,14 +601,7 @@ class PatientBookingService
             return null;
         }
 
-        // From the clinic day, not the calendar one: at 00:30 Monday's 01:00
-        // is still to come, and is still Monday's.
-        return $patient->bookings()
-            ->with(['visitType'])
-            ->upcoming($clinic->currentDay())
-            ->orderBy('visit_date')
-            ->orderBy('start_at')
-            ->first();
+        return $this->patients->upcomingBooking($clinic, $patient);
     }
 
     /**
@@ -630,6 +651,7 @@ class PatientBookingService
         $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
+        $this->onlineClosedDays->assertOpen($clinic, $date);
 
         return $this->holds->hold(
             $clinic,
@@ -668,6 +690,7 @@ class PatientBookingService
         $phone = $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
+        $this->onlineClosedDays->assertOpen($clinic, $date);
         $this->assertSelfBookable($clinic, $visitTypeId);
 
         $existing = $this->upcomingBooking($clinic);
@@ -751,6 +774,7 @@ class PatientBookingService
 
         if (! $branch->offersWaitingList()
             || ! $this->isWithinPatientWindow($clinic, $date)
+            || $this->onlineClosedDays->isClosed($clinic, $date)
             || ! $this->waitingList->isJoinable($clinic, $date, $branch)) {
             return null;
         }
@@ -779,6 +803,7 @@ class PatientBookingService
         $phone = $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
+        $this->onlineClosedDays->assertOpen($clinic, $date);
         $visitType = $this->assertSelfBookable($clinic, $visitTypeId);
 
         // As in confirm(): one visit still to come is all a patient may have

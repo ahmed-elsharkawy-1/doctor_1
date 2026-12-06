@@ -135,6 +135,29 @@
     <div class="card section">
         <h2>{{ __('app.booking.patient') }}</h2>
 
+        {{-- Already has a visit coming up — often booked on the website before
+             phoning. A warning only: she decides whether to book another. --}}
+        @if ($upcoming !== null)
+            <div class="flash flash-warn" data-upcoming-booking>
+                @if ($upcoming['time'] !== null)
+                    {{ __('app.booking.upcoming_warning', [
+                        'day' => $upcoming['day'],
+                        'date' => $upcoming['short_date'],
+                        'time' => $upcoming['time'],
+                        'source' => $upcoming['source'],
+                    ]) }}
+                    <x-after-midnight :show="$upcoming['after_midnight']" />
+                @else
+                    {{ __('app.booking.upcoming_warning_no_time', [
+                        'day' => $upcoming['day'],
+                        'date' => $upcoming['short_date'],
+                        'source' => $upcoming['source'],
+                    ]) }}
+                @endif
+                <a href="{{ route('app.queue', ['date' => $upcoming['date']]) }}">{{ __('app.booking.upcoming_open') }}</a>
+            </div>
+        @endif
+
         @if ($patientId !== null)
             <div class="chosen">
                 <div>
@@ -179,7 +202,7 @@
 
                 <div class="field">
                     <label for="phone">{{ __('app.booking.phone') }}</label>
-                    <input id="phone" type="text" wire:model="phone" dir="ltr">
+                    <input id="phone" type="text" wire:model.blur="phone" dir="ltr">
                     @error('phone') <div class="err">{{ $message }}</div> @enderror
                 </div>
             </div>

@@ -1518,6 +1518,58 @@ paths:
                           contacted_at: { type: [string, "null"], format: date-time }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /online-closed-days/{date}:
+    parameters:
+      - name: date
+        in: path
+        required: true
+        schema: { type: string, format: date, example: "2026-12-05" }
+    put:
+      tags: [Booking]
+      summary: Close or open a day to website bookings
+      description: |
+        `closed: true` takes the day off the public booking page: no slots,
+        no waiting list, and a booking request for it is refused with
+        `CLINIC_CLOSED_THAT_DAY` (`details.reason: online_closed`).
+        `closed: false` puts it straight back.
+
+        Only the website changes. The clinic still books the day, and
+        bookings already on it stay. Closing a day twice is harmless; a day
+        already over is refused with `SLOT_OUTSIDE_WINDOW`. Needs the
+        `bookings.manage` ability. The calendar shows the state as
+        `online_booking_closed` on each day.
+      operationId: updateOnlineClosedDay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [closed]
+              properties:
+                closed: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          date: { type: string, format: date }
+                          online_booking_closed: { type: boolean }
+        "409":
+          description: "`SLOT_OUTSIDE_WINDOW` (a day already over)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /message-templates:
     get:
       tags: [Messaging]
@@ -2865,6 +2917,28 @@ components:
               properties:
                 id: { type: integer }
                 name: { type: string }
+        upcoming_booking:
+          type: [object, "null"]
+          description: |
+            The patient's earliest visit still to come: `booked`, and today
+            or later, but not a time today that has already passed, nor a
+            time-less emergency today. A patient
+            already in the clinic (`arrived`) is not counted. Covers bookings
+            by the clinic and by the patient. Show a warning; booking another
+            is still allowed. When `after_midnight` is true, the time is in
+            the early hours after `date`.
+          properties:
+            id: { type: integer }
+            date: { $ref: "#/components/schemas/Display" }
+            start_time: { oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }] }
+            after_midnight: { type: boolean }
+            visit_type:
+              type: object
+              properties:
+                id: { type: integer }
+                name: { type: string }
+            source: { $ref: "#/components/schemas/Display" }
+            status: { $ref: "#/components/schemas/Display" }
 
     BookingInput:
       type: object
@@ -3067,6 +3141,11 @@ components:
         day_number: { type: integer }
         is_open: { type: boolean }
         is_holiday: { type: boolean }
+        online_booking_closed:
+          type: boolean
+          description: |
+            Closed to the public booking page only. `is_open` stays true: the
+            clinic still books it. Switch it with `PUT /online-closed-days/{date}`.
         is_today: { type: boolean }
         counts: { $ref: "#/components/schemas/StatusCounts" }
 

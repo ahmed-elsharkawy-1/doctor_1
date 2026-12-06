@@ -152,7 +152,13 @@
                                             'is-full' => $day['is_open'] && ($day['available_count'] ?? 0) === 0,
                                         ])>
                                         @if (! $day['is_open'])
-                                            {{ $day['is_holiday'] ? __('booking.self_booking.holiday') : __('booking.self_booking.closed') }}
+                                            @if ($day['is_holiday'])
+                                                {{ __('booking.self_booking.holiday') }}
+                                            @elseif ($day['is_online_closed'] ?? false)
+                                                {{ __('booking.self_booking.online_closed_overview') }}
+                                            @else
+                                                {{ __('booking.self_booking.closed') }}
+                                            @endif
                                         @elseif (($day['available_count'] ?? 0) === 0)
                                             {{ __('booking.self_booking.full') }}
                                         @else
@@ -365,7 +371,13 @@
                                                  wraps to two lines in a 62px
                                                  card, and the heading above
                                                  already says these are days. --}}
-                                            {{ $day['is_holiday'] ? __('booking.self_booking.holiday') : __('booking.self_booking.closed_short') }}
+                                            @if ($day['is_holiday'])
+                                                {{ __('booking.self_booking.holiday') }}
+                                            @elseif ($day['is_online_closed'] ?? false)
+                                                {{ __('booking.self_booking.online_closed_short') }}
+                                            @else
+                                                {{ __('booking.self_booking.closed_short') }}
+                                            @endif
                                         @elseif ($full)
                                             {{ __('booking.self_booking.full') }}
                                         @else
@@ -429,7 +441,11 @@
                             </div>
                         @elseif ($availability === null || ! $availability->isOpen || $availability->availableCount() === 0)
                             <div class="note note-plain">
-                                {{ $availability?->closedReason?->label($branches->count() > 1) ?? __('booking.self_booking.no_slots_day') }}
+                                @if (collect($days)->first(fn ($day) => $day['date']->toDateString() === $date)['is_online_closed'] ?? false)
+                                    {{ __('booking.self_booking.online_closed') }}
+                                @else
+                                    {{ $availability?->closedReason?->label($branches->count() > 1) ?? __('booking.self_booking.no_slots_day') }}
+                                @endif
                             </div>
                             {{-- No list to wait on here: the next day with room instead. --}}
                             @if ($nextFreeDay !== null)

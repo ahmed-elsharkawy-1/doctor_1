@@ -34,6 +34,7 @@ class BookingService
         private readonly SlotHoldService $holds,
         private readonly SlotAvailabilityService $slots,
         private readonly WaitingListService $waitingList,
+        private readonly OnlineClosedDayService $onlineClosedDays,
     ) {}
 
     /**
@@ -63,6 +64,12 @@ class BookingService
         $booking = $this->claimingTheDay($clinic, $this->clinicDate($clinic, $data->date), function () use (
             $clinic, $data, $visitType, $startAt, $doctor, $actor, $phone, $branch, &$fromWaitingList
         ) {
+            // Asked again under the lock: the secretary may have closed the day
+            // to the website since the public page checked.
+            if ($data->source === BookingSource::PATIENT_WEB) {
+                $this->onlineClosedDays->assertOpen($clinic, $data->date);
+            }
+
             if ($data->bookingKind === BookingKind::NORMAL) {
                 // Asked with this caller's own hold, so the slot they have
                 // been sitting on is free to them and to nobody else.

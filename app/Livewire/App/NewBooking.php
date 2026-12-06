@@ -17,10 +17,14 @@ use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Booking\SlotAvailabilityService;
 use App\Services\V1\Booking\SlotHoldService;
 use App\Services\V1\Patients\PatientSearchService;
+use App\Services\V1\Patients\PatientService;
 use App\Services\V1\WaitingList\WaitingListService;
 use App\Support\HeldSlotSession;
+use App\Support\PhoneNumber;
+use App\Support\Wire;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 
 /**
@@ -91,6 +95,16 @@ class NewBooking extends ClinicComponent
     /** Shown after a save, so the secretary can hand the link over. */
     public ?string $trackingUrl = null;
 
+    /**
+     * The visit the chosen or typed patient already has coming up, worked
+     * out when the patient changes rather than on every request (the search
+     * box re-renders on each keystroke). Display only, so locked.
+     *
+     * @var array{date: string, day: string, short_date: string, time: ?string, after_midnight: bool, source: string}|null
+     */
+    #[Locked]
+    public ?array $upcoming = null;
+
     public function mount(): void
     {
         $clinic = $this->clinic();
@@ -101,6 +115,7 @@ class NewBooking extends ClinicComponent
 
         $this->prefillFromRebooking($clinic);
         $this->prefillFromWaitingList($clinic);
+        $this->refreshUpcoming();
     }
 
     /**
@@ -232,6 +247,13 @@ class NewBooking extends ClinicComponent
         $this->phone = $patient->phone;
         $this->age = (string) ($patient->age ?? '');
         $this->patientSearch = '';
+        $this->refreshUpcoming();
+    }
+
+    /** A typed number may be a patient already on file. */
+    public function updatedPhone(): void
+    {
+        $this->refreshUpcoming();
     }
 
     public function clearPatient(): void
@@ -244,6 +266,7 @@ class NewBooking extends ClinicComponent
         // A different patient is no longer the one on the waiting list.
         $this->waitingListEntry = null;
         $this->waitingListPatient = null;
+        $this->upcoming = null;
     }
 
     public function selectVisitType(int $visitTypeId): void
@@ -473,7 +496,7 @@ class NewBooking extends ClinicComponent
         $this->reset([
             'patientSearch', 'patientId', 'patientName', 'phone', 'age',
             'startTime', 'notes', 'patientLocation', 'rebookingFor',
-            'waitingListEntry', 'waitingListPatient',
+            'waitingListEntry', 'waitingListPatient', 'upcoming',
         ]);
 
         $this->kind = BookingKind::NORMAL->value;
@@ -498,6 +521,42 @@ class NewBooking extends ClinicComponent
         return collect(app(PatientSearchService::class)
             ->search($this->clinic(), $this->patientSearch, 8)
             ->items());
+    }
+
+    /**
+     * The visit this patient already has coming up — booked on the website
+     * or here — so the secretary is warned before booking another. Never a
+     * refusal: a second visit can be what the patient wants.
+     *
+     * The chosen patient, or the one whose number was typed in.
+     */
+    private function refreshUpcoming(): void
+    {
+        $booking = $this->upcomingBooking();
+
+        $this->upcoming = $booking === null ? null : [
+            'date' => $booking->visit_date->toDateString(),
+            'day' => $booking->visit_date->locale(app()->getLocale())->dayName,
+            'short_date' => $booking->visit_date->format('j/n'),
+            'time' => $booking->start_at === null ? null : Wire::time($booking->start_at)['display'],
+            'after_midnight' => $booking->startsAfterMidnight(),
+            'source' => $booking->source->label(),
+        ];
+    }
+
+    private function upcomingBooking(): ?Booking
+    {
+        $clinic = $this->clinic();
+        $patients = app(PatientService::class);
+
+        if ($this->patientId !== null) {
+            $patient = $clinic->patients()->whereKey($this->patientId)->first();
+        } else {
+            $phone = trim($this->phone) === '' ? null : PhoneNumber::tryParse($this->phone, $clinic->country_code);
+            $patient = $phone === null ? null : $patients->findByPhone($clinic, $phone);
+        }
+
+        return $patient === null ? null : $patients->visitStillToCome($clinic, $patient);
     }
 
     /**

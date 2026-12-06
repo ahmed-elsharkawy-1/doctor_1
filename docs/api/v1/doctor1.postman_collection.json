@@ -1207,6 +1207,49 @@
                         }
                     },
                     "response": []
+                },
+                {
+                    "name": "Close or open a day to website bookings",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/online-closed-days/{date}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "online-closed-days",
+                                "{date}"
+                            ]
+                        },
+                        "description": "`closed: true` takes the day off the public booking page: no slots,\nno waiting list, and a booking request for it is refused with\n`CLINIC_CLOSED_THAT_DAY` (`details.reason: online_closed`).\n`closed: false` puts it straight back.\n\nOnly the website changes. The clinic still books the day, and\nbookings already on it stay. Closing a day twice is harmless; a day\nalready over is refused with `SLOT_OUTSIDE_WINDOW`. Needs the\n`bookings.manage` ability. The calendar shows the state as\n`online_booking_closed` on each day.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"closed\": false\n}\n",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
                 }
             ]
         },
