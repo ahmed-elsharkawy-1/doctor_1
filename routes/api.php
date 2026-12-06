@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\V1\Messaging\SendBookingMessageController;
 use App\Http\Controllers\Api\V1\Patients\SearchPatientsController;
 use App\Http\Controllers\Api\V1\Patients\ShowPatientController;
 use App\Http\Controllers\Api\V1\Patients\UpdateOnlineBookingController;
+use App\Http\Controllers\Api\V1\Patients\UpdatePatientController;
 use App\Http\Controllers\Api\V1\Patients\UpdateWhatsAppConsentController;
 use App\Http\Controllers\Api\V1\Queue\CancelBookingController;
 use App\Http\Controllers\Api\V1\Queue\ConfirmAttendanceController;
@@ -235,11 +236,17 @@ Route::middleware(['auth:sanctum', 'clinic'])->group(function (): void {
     });
 
     /*
-    | Whether a patient may book on the public page: `allowed: true` lifts a
-    | block, `false` blocks by hand. Under the booking ability — it decides
-    | who may book, and both the doctor and the secretary hold it.
+    | Changes to a patient's file, under the booking ability that both the
+    | doctor and the secretary hold. Online booking: `allowed: true` lifts a
+    | block, `false` blocks by hand.
     */
     Route::middleware('ability:bookings.manage')->group(function (): void {
+        // Corrects the name and phone. A phone that is another patient's is
+        // refused with DUPLICATE_PHONE, never merged.
+        Route::put('patients/{patient}', UpdatePatientController::class)
+            ->whereNumber('patient')
+            ->name('api.v1.patients.update');
+
         Route::post('patients/{patient}/online-booking', UpdateOnlineBookingController::class)
             ->whereNumber('patient')
             ->name('api.v1.patients.online-booking');

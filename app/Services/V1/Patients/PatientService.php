@@ -4,12 +4,16 @@ namespace App\Services\V1\Patients;
 
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingStatus;
+use App\Enums\PatientDetailChangeSource;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\Patient;
+use App\Models\User;
 use App\Support\PhoneNumber;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 class PatientService
@@ -79,7 +83,10 @@ class PatientService
         // The code never changes, only the display name — and only when the
         // secretary confirmed she meant to correct it.
         if ($updateName && trim($name) !== '' && trim($name) !== $patient->name) {
-            $patient->update(['name' => trim($name)]);
+            DB::transaction(function () use ($patient, $name): void {
+                $this->recordChange($patient, trim($name), $patient->phone, PatientDetailChangeSource::BOOKING);
+                $patient->update(['name' => trim($name)]);
+            });
         }
 
         // A patient who predates the consent field, or who declined once and
@@ -92,6 +99,88 @@ class PatientService
         }
 
         return $patient;
+    }
+
+    /**
+     * Corrects a patient's name and phone from their page.
+     *
+     * The phone is what we match patients on, so a number that already
+     * belongs to someone else at this clinic is refused rather than merged:
+     * two files joined by mistake cannot be pulled apart again. The ID code,
+     * the person key and the visit history stay with the patient.
+     */
+    public function updateDetails(Clinic $clinic, Patient $patient, string $name, string $phoneInput, ?User $by = null): Patient
+    {
+        $phone = $this->parsePhone($clinic, $phoneInput);
+
+        $owner = $this->findByPhone($clinic, $phone);
+
+        if ($owner !== null && $owner->id !== $patient->id) {
+            throw $this->phoneTaken($owner);
+        }
+
+        try {
+            DB::transaction(function () use ($patient, $name, $phone, $by): void {
+                $this->recordChange($patient, trim($name), $phone->e164, PatientDetailChangeSource::PATIENT_PAGE, $by);
+                $patient->update([
+                    'name' => trim($name),
+                    'phone' => $phone->e164,
+                ]);
+            });
+        } catch (UniqueConstraintViolationException) {
+            // Taken between the check and the save — another edit, or a
+            // booking that created a patient with this number.
+            $patient->refresh();
+
+            throw $this->phoneTaken($this->findByPhone($clinic, $phone));
+        }
+
+        return $patient;
+    }
+
+    /**
+     * Writes the before and after of a name or phone change, before the
+     * patient row is updated. Nothing is written when neither changed; a
+     * side that did not change stays null.
+     */
+    private function recordChange(
+        Patient $patient,
+        string $newName,
+        ?string $newPhone,
+        PatientDetailChangeSource $source,
+        ?User $by = null,
+    ): void {
+        $nameChanged = $newName !== $patient->name;
+        $phoneChanged = $newPhone !== $patient->phone;
+
+        if (! $nameChanged && ! $phoneChanged) {
+            return;
+        }
+
+        $patient->detailChanges()->create([
+            'clinic_id' => $patient->clinic_id,
+            'old_name' => $nameChanged ? $patient->name : null,
+            'new_name' => $nameChanged ? $newName : null,
+            'old_phone' => $phoneChanged ? $patient->phone : null,
+            'new_phone' => $phoneChanged ? $newPhone : null,
+            'source' => $source,
+            // Booking has no account to pass along, but its caller is signed in.
+            'changed_by' => $by?->id ?? auth()->id(),
+        ]);
+    }
+
+    private function phoneTaken(?Patient $owner): ApiException
+    {
+        // Named when we can find who has it; a race that lost track of
+        // them still refuses, just without a name to give.
+        return ApiException::make(
+            ApiErrorCode::DUPLICATE_PHONE,
+            $owner === null
+                ? __('patient.edit.phone_taken_unknown')
+                : __('patient.edit.phone_taken', ['name' => $owner->name, 'code' => $owner->code]),
+            details: $owner === null ? null : ['patient_id' => $owner->id, 'name' => $owner->name, 'code' => $owner->code],
+            http: 422,
+        );
     }
 
     /**
