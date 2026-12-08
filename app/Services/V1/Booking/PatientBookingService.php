@@ -371,8 +371,36 @@ class PatientBookingService
                 'available_count' => count($free),
                 'first_free' => $free === [] ? null : $free[0]->startAt,
                 'free_ranges' => $this->freeRanges($clinic, $day['date'], $free, $branch),
+                // A day not open yet has no slots to read, so it shows the
+                // doctor's hours at this branch instead — enough to plan around.
+                'hours' => ($day['opens_on'] ?? null) !== null
+                    ? $this->workingHours($clinic, $day['date'], $branch)
+                    : [],
             ];
         }, $this->days($clinic, $branch));
+    }
+
+    /**
+     * The doctor's hours on a date, one range per stretch she works — her
+     * schedule, not what is still free.
+     *
+     * @return list<array{start: Carbon, end: Carbon}>
+     */
+    private function workingHours(Clinic $clinic, Carbon $date, ?Branch $branch = null): array
+    {
+        // ELA-18: the branch's own week, like freeRanges().
+        $schedule = ($branch ?? $clinic->firstBranch())->scheduleFor(DayOfWeek::fromDate($date));
+        $periods = $schedule?->periods ?? collect();
+
+        return $periods
+            ->map(static function ($period) use ($clinic, $date): array {
+                [$opens, $closes] = $period->boundsOn($date, $clinic->timezone);
+
+                return ['start' => $opens, 'end' => $closes];
+            })
+            ->sortBy(static fn (array $range) => $range['start'])
+            ->values()
+            ->all();
     }
 
     /*

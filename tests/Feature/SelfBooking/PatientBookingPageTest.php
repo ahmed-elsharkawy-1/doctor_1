@@ -376,4 +376,22 @@ class PatientBookingPageTest extends TestCase
                 return $today['available_count'] > 0 && $today['first_free'] !== null;
             });
     }
+
+    /** A day not open yet still shows the doctor's hours, then when it opens. */
+    public function test_a_day_not_open_yet_shows_the_doctors_hours(): void
+    {
+        $this->clinic->update(['booking_window_days' => 7, 'patient_booking_window_days' => 2]);
+        $this->openEveryDay();
+
+        Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->assertViewHas('days', function (array $days): bool {
+                $hours = $days[2]['hours'];
+
+                return $days[1]['hours'] === []
+                    && count($hours) === 1
+                    && $hours[0]['start']->format('Y-m-d H:i') === '2026-09-05 09:00'
+                    && $hours[0]['end']->format('H:i') === '13:00';
+            })
+            ->assertSeeInOrder(['9:00', '1:00', 'يفتح الحجز غدًا']);
+    }
 }
