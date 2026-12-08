@@ -13,10 +13,12 @@
 
     $longDate = fn ($date) => $date->locale(app()->getLocale())->isoFormat('dddd D MMMM');
     $monthOf = fn ($date) => $date->locale(app()->getLocale())->isoFormat('MMMM YYYY');
-    // When a day past the window opens to booking: «غدًا», or the day itself.
-    $opensOn = fn ($date) => $date->isSameDay($clinic->currentDay()->addDay())
-        ? __('booking.self_booking.opens_tomorrow')
-        : __('booking.self_booking.opens_on', ['date' => $longDate($date)]);
+    // When a day past the window opens to booking, counted back from the day
+    // itself: «يفتح الحجز قبلها بيوم».
+    $opensOn = fn (array $day) => trans_choice(
+        'booking.self_booking.opens_before',
+        (int) abs($day['opens_on']->diffInDays($day['date'])),
+    );
 
     /* Same shape as the staff app's: two decimals, trailing zeros trimmed,
        and always the currency. A bare "400" on the one screen where somebody
@@ -131,7 +133,7 @@
                                             @if ($day['is_holiday'])
                                                 {{ __('booking.self_booking.holiday') }}
                                             @elseif ($day['opens_on'] ?? null)
-                                                {{ $opensOn($day['opens_on']) }}
+                                                {{ $opensOn($day) }}
                                             @else
                                                 {{ __('booking.self_booking.closed') }}
                                             @endif
@@ -334,7 +336,7 @@
                                         aria-pressed="{{ $date === $day['date']->toDateString() ? 'true' : 'false' }}"
                                         {{-- A full day opens only to offer its waiting list. --}}
                                         @disabled(! $day['is_open'] || ($full && ! $waitingListOpen))
-                                        @if ($day['opens_on'] ?? null) title="{{ $opensOn($day['opens_on']) }}" @endif
+                                        @if ($day['opens_on'] ?? null) title="{{ $opensOn($day) }}" @endif
                                         wire:click="selectDay('{{ $day['date']->toDateString() }}')">
                                     <span class="day-name">{{ $day['day']->label() }}</span>
                                     <span class="day-num">{{ $day['date']->format('j') }}</span>

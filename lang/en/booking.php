@@ -200,8 +200,8 @@ return [
         'earliest' => 'from :time',
         'no_slots' => 'No appointments available',
         // A working day past the website's booking window: shown, saying when it opens.
-        'opens_on' => 'Booking opens :date',
-        'opens_tomorrow' => 'Booking opens tomorrow',
+        // How many days before the day itself its booking opens.
+        'opens_before' => '{0} Booking opens on the day|{1} Booking opens a day before|[2,*] Booking opens :count days before',
         'opens_short' => 'Soon',
         'closed_short' => 'Closed',
         'closed' => 'Clinic closed',
