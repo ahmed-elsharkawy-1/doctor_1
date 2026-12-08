@@ -186,13 +186,25 @@ class PatientBookingService
     }
 
     /**
-     * The patient's window at this branch. A day the clinic closed to website
-     * bookings reads as closed here — and only here: the secretary's screens
-     * still see it open.
+     * The patient's window at this branch, followed by the rest of the week.
+     *
+     * A day the clinic closed to website bookings reads as closed here — and
+     * only here: the secretary's screens still see it open.
+     *
+     * A doctor who opens two days at a time still wants the patient to see the
+     * whole week: a working day past the window is shown, not bookable, with
+     * `opens_on` — the day it enters the window, and so the day its booking
+     * opens. Without it the page looked like the doctor works two days a week.
+     * Only what is shown changes: assertWithinPatientWindow() still refuses
+     * any of these days.
+     *
+     * @return list<array<string, mixed>>
      */
     public function days(Clinic $clinic, ?Branch $branch = null): array
     {
-        $days = $this->dayWindow->window($clinic, $clinic->patientBookingWindowDays(), $branch);
+        $window = $clinic->patientBookingWindowDays();
+        $shown = max($window, (int) config('clinic.self_booking.days_shown'));
+        $days = $this->dayWindow->window($clinic, $shown, $branch);
 
         if ($days === []) {
             return $days;
@@ -204,15 +216,17 @@ class PatientBookingService
             end($days)['date']->toDateString(),
         );
 
-        return array_map(static function (array $day) use ($closed): array {
+        return array_map(static function (array $day, int $offset) use ($closed, $window): array {
             $isOnlineClosed = $day['is_open'] && $closed->has($day['date']->toDateString());
+            $notYetOpen = $day['is_open'] && ! $isOnlineClosed && $offset >= $window;
 
             return [
                 ...$day,
-                'is_open' => $day['is_open'] && ! $isOnlineClosed,
+                'is_open' => $day['is_open'] && ! $isOnlineClosed && ! $notYetOpen,
                 'is_online_closed' => $isOnlineClosed,
+                'opens_on' => $notYetOpen ? $day['date']->copy()->subDays($window - 1) : null,
             ];
-        }, $days);
+        }, $days, array_keys($days));
     }
 
     /**
