@@ -404,6 +404,12 @@ return [
         // charging for anything.
         'show_price' => (bool) env('CLINIC_SELF_BOOKING_SHOW_PRICE', false),
 
+        // How many days the public page lists, counting today. Days past the
+        // clinic's patient window are listed but not bookable, each saying
+        // the day its booking opens — so a doctor who opens two days at a
+        // time still shows the whole week. Never fewer than the window.
+        'days_shown' => 7,
+
         // How long a tapped slot is held before it returns to the pool. Long
         // enough to finish the form, short enough that an abandoned browser
         // does not block a nearly-full day.

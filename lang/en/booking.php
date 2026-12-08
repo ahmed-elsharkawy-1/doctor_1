@@ -199,6 +199,10 @@ return [
         'days_count' => ':count days',
         'earliest' => 'from :time',
         'no_slots' => 'No appointments available',
+        // A working day past the website's booking window: shown, saying when it opens.
+        'opens_on' => 'Booking opens :date',
+        'opens_tomorrow' => 'Booking opens tomorrow',
+        'opens_short' => 'Soon',
         'closed_short' => 'Closed',
         'closed' => 'Clinic closed',
         'verify_notice' => 'We will send a confirmation code by :channel before you choose a time, to check the number is right.',

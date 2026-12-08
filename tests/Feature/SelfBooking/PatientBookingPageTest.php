@@ -164,7 +164,8 @@ class PatientBookingPageTest extends TestCase
 
         Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
             ->assertOk()
-            ->assertViewHas('days', fn (array $days): bool => count($days) === 3);
+            ->assertViewHas('days', fn (array $days): bool => $this->bookableOffsets($days) === [0]
+                && count($days) === 7);
     }
 
     public function test_the_patient_window_can_never_outrun_the_clinics_own(): void
@@ -174,8 +175,74 @@ class PatientBookingPageTest extends TestCase
             'patient_booking_window_days' => 14,
         ]);
 
+        $this->openEveryDay();
+
         Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
-            ->assertViewHas('days', fn (array $days): bool => count($days) === 2);
+            ->assertViewHas('days', fn (array $days): bool => $this->bookableOffsets($days) === [0, 1]);
+    }
+
+    /**
+     * A doctor who opens two days at a time still shows the whole week: the
+     * rest of her working days are listed, shut, saying when they open.
+     */
+    public function test_working_days_past_the_window_show_when_their_booking_opens(): void
+    {
+        $this->clinic->update(['booking_window_days' => 7, 'patient_booking_window_days' => 2]);
+        $this->openEveryDay();
+
+        Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->assertViewHas('days', function (array $days): bool {
+                return count($days) === 7
+                    && $this->bookableOffsets($days) === [0, 1]
+                    && $days[1]['opens_on'] === null
+                    && $days[2]['opens_on']->toDateString() === '2026-09-04'
+                    && $days[6]['opens_on']->toDateString() === '2026-09-08';
+            })
+            ->assertSee('يفتح الحجز غدًا')
+            ->assertSee('يفتح الحجز السبت 5 سبتمبر');
+    }
+
+    /** Shown is not bookable: the guard still refuses a day past the window. */
+    public function test_a_day_that_has_not_opened_yet_cannot_be_booked(): void
+    {
+        $this->clinic->update(['booking_window_days' => 7, 'patient_booking_window_days' => 2]);
+        $this->openEveryDay();
+
+        $service = app(PatientBookingService::class);
+
+        $this->assertTrue($service->isWithinPatientWindow($this->clinic, '2026-09-04'));
+        $this->assertFalse($service->isWithinPatientWindow($this->clinic, '2026-09-05'));
+    }
+
+    /** A day the clinic does not work stays «closed», not «opens on». */
+    public function test_a_closed_weekday_past_the_window_does_not_promise_to_open(): void
+    {
+        $this->clinic->update(['booking_window_days' => 7, 'patient_booking_window_days' => 1]);
+
+        Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->assertViewHas('days', fn (array $days): bool => collect($days)
+                ->every(fn (array $day): bool => $day['opens_on'] === null));
+    }
+
+    private function openEveryDay(): void
+    {
+        foreach (DayOfWeek::cases() as $day) {
+            $schedule = $this->clinic->scheduleFor($day);
+            $schedule->update(['is_open' => true]);
+
+            if (! $schedule->periods()->exists()) {
+                $schedule->periods()->create(['start_time' => '09:00', 'end_time' => '13:00']);
+            }
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $days
+     * @return list<int>
+     */
+    private function bookableOffsets(array $days): array
+    {
+        return array_keys(array_filter($days, fn (array $day): bool => $day['is_open']));
     }
 
     public function test_a_type_the_clinic_keeps_to_itself_is_never_offered(): void

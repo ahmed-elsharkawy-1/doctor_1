@@ -183,9 +183,33 @@ class PatientBookingService
         return $merged;
     }
 
+    /**
+     * The patient's window, followed by the rest of the week.
+     *
+     * A doctor who opens two days at a time still wants the patient to see the
+     * whole week: a working day past the window is shown, not bookable, with
+     * `opens_on` — the day it enters the window, and so the day its booking
+     * opens. Without it the page looked like the doctor works two days a week.
+     * Only what is shown changes: assertWithinPatientWindow() still refuses
+     * any of these days.
+     *
+     * @return list<array<string, mixed>>
+     */
     public function days(Clinic $clinic): array
     {
-        return $this->dayWindow->window($clinic, $clinic->patientBookingWindowDays());
+        $window = $clinic->patientBookingWindowDays();
+        $shown = max($window, (int) config('clinic.self_booking.days_shown'));
+        $days = $this->dayWindow->window($clinic, $shown);
+
+        return array_map(static function (array $day, int $offset) use ($window): array {
+            $notYetOpen = $day['is_open'] && $offset >= $window;
+
+            return [
+                ...$day,
+                'is_open' => $day['is_open'] && ! $notYetOpen,
+                'opens_on' => $notYetOpen ? $day['date']->copy()->subDays($window - 1) : null,
+            ];
+        }, $days, array_keys($days));
     }
 
     /**
