@@ -208,6 +208,10 @@ return [
         'closed' => 'Clinic closed',
         // A day the clinic closed to website bookings; it still books it by phone.
         'online_closed_short' => 'Unavailable',
+        // A working day past the website's booking window: shown, saying when it opens.
+        'opens_on' => 'Booking opens :date',
+        'opens_tomorrow' => 'Booking opens tomorrow',
+        'opens_short' => 'Soon',
         'online_closed_overview' => 'Book with the clinic',
         'online_closed' => 'Booking on the website is not available on this day. Contact the clinic to book.',
         'online_closed_day' => 'Booking on the website is not available on this day — pick another day',
