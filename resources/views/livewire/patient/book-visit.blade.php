@@ -124,14 +124,19 @@
 
                                     <dd @class([
                                             'daysum-n',
-                                            'is-off' => ! $day['is_open'],
+                                            'is-soon' => ($day['opens_on'] ?? null) !== null,
+                                            'is-off' => ! $day['is_open'] && ! ($day['opens_on'] ?? null),
                                             'is-full' => $day['is_open'] && ($day['available_count'] ?? 0) === 0,
                                         ])>
                                         @if (! $day['is_open'])
                                             @if ($day['is_holiday'])
                                                 {{ __('booking.self_booking.holiday') }}
                                             @elseif ($day['opens_on'] ?? null)
-                                                {{ $opensOn($day['opens_on']) }}
+                                                {{-- Her hours that day, then when it opens. --}}
+                                                @foreach ($day['hours'] ?? [] as $range)
+                                                    <span class="daysum-range"><bdi>{{ $clock($range['start']) }}</bdi> – <bdi>{{ $clock($range['end']) }}</bdi></span>
+                                                @endforeach
+                                                <span class="daysum-opens">{{ $opensOn($day['opens_on']) }}</span>
                                             @else
                                                 {{ __('booking.self_booking.closed') }}
                                             @endif
