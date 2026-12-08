@@ -38,16 +38,22 @@ class QueueSearchTest extends TestCase
 
     private function booking(string $time, string $name = 'مريض', ?string $phone = null, string $day = '2026-09-03'): Booking
     {
-        $patient = Patient::factory()->create(array_filter([
-            'clinic_id' => $this->clinic->id,
-            'name' => $name,
-            'phone' => $phone,
-        ]));
+        $patient = $this->patient($name, $phone);
 
         return Booking::factory()
             ->forClinic($this->clinic)
             ->at(Carbon::parse($day.' '.$time, $this->clinic->timezone), 20)
             ->create(['patient_id' => $patient->id]);
+    }
+
+    /** Always named: these tests search by name, so no patient may be random. */
+    private function patient(string $name, ?string $phone = null): Patient
+    {
+        return Patient::factory()->create(array_filter([
+            'clinic_id' => $this->clinic->id,
+            'name' => $name,
+            'phone' => $phone,
+        ]));
     }
 
     /**
@@ -134,6 +140,9 @@ class QueueSearchTest extends TestCase
             ->forClinic($this->clinic)
             ->at(Carbon::parse('2026-09-03 10:30', $this->clinic->timezone))
             ->create([
+                // A fixed name: a random one contains «سارة» about one run in
+                // two hundred, and the search below then finds this patient.
+                'patient_id' => $this->patient('حالة طارئة')->id,
                 'booking_kind' => BookingKind::EMERGENCY,
                 'status' => BookingStatus::ARRIVED,
                 'arrived_at' => now(),
@@ -206,6 +215,7 @@ class QueueSearchTest extends TestCase
         $this->booking('10:20', 'أحمد علي');
         $this->booking('11:00', 'سارة محمود');
         Booking::factory()->forClinic($this->clinic)->create([
+            'patient_id' => $this->patient('حالة طارئة')->id,
             'booking_kind' => BookingKind::EMERGENCY,
             'start_at' => null,
             'end_at' => null,
