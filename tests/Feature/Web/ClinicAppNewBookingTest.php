@@ -108,7 +108,7 @@ class ClinicAppNewBookingTest extends TestCase
         $slot = $this->firstFreeSlot();
 
         $this->page()
-            ->set('patientName', 'سلمى محمود')
+            ->set('patientName', 'سلمى محمود علي')
             ->set('phone', '01001234501')
             ->set('age', '31')
             ->call('selectSlot', $slot)
@@ -122,14 +122,14 @@ class ClinicAppNewBookingTest extends TestCase
         $this->assertSame($this->clinic->id, $booking->clinic_id);
         $this->assertSame(BookingStatus::BOOKED, $booking->status);
         $this->assertSame($slot, $booking->start_at->format('H:i'));
-        $this->assertSame('سلمى محمود', $booking->patient->name);
+        $this->assertSame('سلمى محمود علي', $booking->patient->name);
         $this->assertSame(31, $booking->patient->age);
     }
 
     public function test_a_saved_booking_hands_back_its_tracking_link(): void
     {
         $page = $this->page()
-            ->set('patientName', 'هدى عادل')
+            ->set('patientName', 'هدى عادل علي')
             ->set('phone', '01001234502')
             ->call('selectSlot', $this->firstFreeSlot())
             ->call('save');
@@ -142,7 +142,7 @@ class ClinicAppNewBookingTest extends TestCase
     public function test_the_form_is_cleared_for_the_next_patient_but_keeps_the_day(): void
     {
         $this->page()
-            ->set('patientName', 'منى سيد')
+            ->set('patientName', 'منى سيد علي')
             ->set('phone', '01001234503')
             ->call('selectSlot', $this->firstFreeSlot())
             ->call('save')
@@ -155,7 +155,7 @@ class ClinicAppNewBookingTest extends TestCase
     public function test_the_price_and_duration_are_snapshotted_from_the_visit_type(): void
     {
         $this->page()
-            ->set('patientName', 'عبير')
+            ->set('patientName', 'عبير علي علي')
             ->set('phone', '01001234504')
             ->call('selectSlot', $this->firstFreeSlot())
             ->call('save');
@@ -179,15 +179,15 @@ class ClinicAppNewBookingTest extends TestCase
     {
         $patient = Patient::factory()->create([
             'clinic_id' => $this->clinic->id,
-            'name' => 'نادية فؤاد',
+            'name' => 'نادية فؤاد علي',
         ]);
 
         $this->page()
             ->set('patientSearch', 'نادية')
-            ->assertSee('نادية فؤاد')
+            ->assertSee('نادية فؤاد علي')
             ->call('selectPatient', $patient->id)
             ->assertSet('patientId', $patient->id)
-            ->assertSet('patientName', 'نادية فؤاد');
+            ->assertSet('patientName', 'نادية فؤاد علي');
     }
 
     public function test_choosing_an_existing_patient_does_not_create_a_second_one(): void
@@ -229,7 +229,7 @@ class ClinicAppNewBookingTest extends TestCase
         $this->page()
             ->call('selectKind', BookingKind::EMERGENCY->value)
             ->assertSet('startTime', null)
-            ->set('patientName', 'حالة طارئة')
+            ->set('patientName', 'حالة طارئة علي')
             ->set('phone', '01001234505')
             ->call('save')
             ->assertSet('failed', false);
@@ -274,7 +274,7 @@ class ClinicAppNewBookingTest extends TestCase
     public function test_a_normal_booking_needs_a_slot(): void
     {
         $this->page()
-            ->set('patientName', 'بدون ميعاد')
+            ->set('patientName', 'بدون ميعاد علي')
             ->set('phone', '01001234507')
             ->call('save')
             ->assertHasErrors(['startTime' => 'required']);
@@ -302,7 +302,7 @@ class ClinicAppNewBookingTest extends TestCase
             ->create(['visit_type_id' => $this->visitType->id]);
 
         $this->page()
-            ->set('patientName', 'متأخرة')
+            ->set('patientName', 'متأخرة علي علي')
             ->set('phone', '01001234508')
             ->call('selectSlot', $slot)
             ->call('save')
@@ -414,7 +414,7 @@ class ClinicAppNewBookingTest extends TestCase
         $slot = $this->firstFreeSlot();
 
         $this->page()
-            ->set('patientName', 'سارة أحمد')
+            ->set('patientName', 'سارة أحمد علي')
             ->set('phone', '01001234599')
             ->call('selectSlot', $slot)
             ->call('save')
@@ -589,5 +589,17 @@ class ClinicAppNewBookingTest extends TestCase
         Livewire::test(NewBooking::class)
             ->call('selectPatient', $patient->id)
             ->assertDontSeeHtml('data-upcoming-booking');
+    }
+
+    public function test_a_new_patient_needs_a_name_in_three_parts(): void
+    {
+        $this->page()
+            ->set('patientName', 'سلمى محمود')
+            ->set('phone', '01001234501')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('save')
+            ->assertHasErrors(['patientName']);
+
+        $this->assertSame(0, Booking::count());
     }
 }

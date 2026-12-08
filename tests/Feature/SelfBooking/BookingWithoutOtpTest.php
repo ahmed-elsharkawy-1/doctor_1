@@ -254,4 +254,15 @@ class BookingWithoutOtpTest extends TestCase
 
         $this->fail('no free slot on '.self::DAY);
     }
+
+    public function test_the_patient_must_write_a_name_in_three_parts(): void
+    {
+        Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->call('start')
+            ->set('name', 'فاطمة عبد')
+            ->set('phone', '01001234567')
+            ->call('sendCode')
+            ->assertHasErrors(['name'])
+            ->assertViewHas('stage', 'details');
+    }
 }

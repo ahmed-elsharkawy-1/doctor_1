@@ -8,6 +8,9 @@ return [
     'not_found' => 'That patient does not exist',
 
     // Phone verification on the public self-booking page.
+    // At least three parts — App\Rules\FullName.
+    'full_name' => 'Enter the full name in three parts, e.g. Ahmed Mohamed Ali.',
+
     'otp' => [
         'sent' => 'We sent a confirmation code to your number',
         'verified' => 'Phone number confirmed',

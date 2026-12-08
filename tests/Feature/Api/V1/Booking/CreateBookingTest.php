@@ -56,7 +56,7 @@ class CreateBookingTest extends TestCase
     private function payload(array $overrides = []): array
     {
         return array_merge([
-            'patient_name' => 'سارة أحمد',
+            'patient_name' => 'سارة أحمد علي',
             'phone' => '01012225521',
             'visit_type_id' => $this->checkup->id,
             'date' => $this->saturday->toDateString(),
@@ -73,7 +73,7 @@ class CreateBookingTest extends TestCase
             ->assertJsonPath('data.patient_location', null)
             ->assertJsonPath('data.start_time.value', '09:00')
             ->assertJsonPath('data.end_time.value', '09:20')
-            ->assertJsonPath('data.patient.name', 'سارة أحمد');
+            ->assertJsonPath('data.patient.name', 'سارة أحمد علي');
 
         $this->assertSame(
             Patient::codeForId($response->json('data.patient.id')),
@@ -161,7 +161,7 @@ class CreateBookingTest extends TestCase
 
         $this->postJson(route('api.v1.bookings.store'), $this->payload([
             'phone' => '01098887791',
-            'patient_name' => 'ريم خالد',
+            'patient_name' => 'ريم خالد علي',
         ]))
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'SLOT_UNAVAILABLE');
@@ -240,7 +240,7 @@ class CreateBookingTest extends TestCase
 
         $this->postJson(route('api.v1.bookings.store'), $this->payload([
             'phone' => '01098887791',
-            'patient_name' => 'ريم خالد',
+            'patient_name' => 'ريم خالد علي',
             'force' => true,
         ]))
             ->assertStatus(409)
@@ -275,7 +275,7 @@ class CreateBookingTest extends TestCase
         $this->postJson(route('api.v1.bookings.store'), $this->payload())->assertCreated();
 
         $payload = $this->payload([
-            'patient_name' => 'ريم خالد',
+            'patient_name' => 'ريم خالد علي',
             'phone' => '01098887791',
             'booking_kind' => BookingKind::EMERGENCY->value,
             'patient_location' => PatientLocation::INSIDE_CLINIC->value,
@@ -392,5 +392,26 @@ class CreateBookingTest extends TestCase
     {
         $this->postJson(route('api.v1.bookings.store'), $this->payload())
             ->assertJsonPath('data.price.value', '300.00');
+    }
+
+    public function test_a_name_shorter_than_three_parts_is_refused(): void
+    {
+        $this->postJson(route('api.v1.bookings.store'), $this->payload(['patient_name' => 'سارة أحمد']))
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'VALIDATION_FAILED')
+            ->assertJsonStructure(['error' => ['fields' => ['patient_name']]]);
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    /** The rule is for a name being typed; a patient already on file keeps hers. */
+    public function test_an_existing_patient_with_a_short_name_can_still_be_booked_by_id(): void
+    {
+        $patient = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'سارة أحمد']);
+
+        $this->postJson(route('api.v1.bookings.store'), $this->payload([
+            'patient_id' => $patient->id,
+            'patient_name' => 'سارة أحمد',
+        ]))->assertCreated();
     }
 }

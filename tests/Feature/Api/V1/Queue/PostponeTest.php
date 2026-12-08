@@ -181,7 +181,7 @@ class PostponeTest extends TestCase
      */
     public function test_rebooking_takes_the_patient_off_the_list(): void
     {
-        $booking = $this->booking('09:00', 'سارة');
+        $booking = $this->booking('09:00', 'سارة أحمد علي');
         $patient = $booking->patient;
 
         $this->postJson(route('api.v1.postpone'), [])->assertOk();
@@ -218,7 +218,7 @@ class PostponeTest extends TestCase
         $booking = $this->booking('09:00');
 
         $this->postJson(route('api.v1.bookings.store'), [
-            'patient_name' => 'ريم خالد',
+            'patient_name' => 'ريم خالد علي',
             'phone' => '01098887791',
             'visit_type_id' => $booking->visit_type_id,
             'date' => '2026-08-08',

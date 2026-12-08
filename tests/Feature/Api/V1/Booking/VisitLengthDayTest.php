@@ -91,7 +91,7 @@ class VisitLengthDayTest extends TestCase
     private function book(string $date, string $time, string $phone = '01012225521'): TestResponse
     {
         return $this->postJson(route('api.v1.bookings.store'), [
-            'patient_name' => 'سارة أحمد',
+            'patient_name' => 'سارة أحمد علي',
             'phone' => $phone,
             'visit_type_id' => $this->checkup->id,
             'date' => $date,
@@ -214,7 +214,7 @@ class VisitLengthDayTest extends TestCase
         $booking = Booking::sole();
 
         $move = fn (string $date, string $time) => $this->putJson(route('api.v1.bookings.update', $booking), [
-            'patient_name' => 'سارة أحمد',
+            'patient_name' => 'سارة أحمد علي',
             'phone' => '01012225521',
             'visit_type_id' => $this->checkup->id,
             'date' => $date,

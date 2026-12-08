@@ -4,6 +4,7 @@ namespace App\Http\Requests\Api\V1\Booking;
 
 use App\Enums\BookingKind;
 use App\Enums\PatientLocation;
+use App\Rules\FullName;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -21,7 +22,12 @@ class StoreBookingRequest extends FormRequest
     {
         return [
             'patient_id' => ['nullable', 'integer'],
-            'patient_name' => ['required_without:patient_id', 'nullable', 'string', 'max:255'],
+            // A name typed for a new patient: three parts. A patient picked by
+            // id keeps the name already on file.
+            'patient_name' => [
+                'required_without:patient_id', 'nullable', 'string', 'max:255',
+                Rule::when(! $this->filled('patient_id'), [new FullName]),
+            ],
             'phone' => ['required_without:patient_id', 'nullable', 'string', 'max:32'],
             'age' => ['nullable', 'integer', 'min:0', 'max:130'],
             'whatsapp_opt_in' => ['nullable', 'boolean'],
