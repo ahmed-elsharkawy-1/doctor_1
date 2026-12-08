@@ -9,6 +9,7 @@ use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\Patient;
+use App\Rules\FullName;
 use App\Services\V1\Booking\BookingDaysService;
 use App\Services\V1\Booking\BookingService;
 use App\Services\V1\Booking\DayAvailability;
@@ -19,6 +20,7 @@ use App\Services\V1\WaitingList\WaitingListService;
 use App\Support\HeldSlotSession;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Url;
 
 /**
@@ -398,7 +400,12 @@ class NewBooking extends ClinicComponent
     {
         return [
             'patientId' => ['nullable', 'integer'],
-            'patientName' => ['required_without:patientId', 'nullable', 'string', 'max:255'],
+            // A name typed for a new patient: three parts. One picked from the
+            // list keeps the name already on file.
+            'patientName' => [
+                'required_without:patientId', 'nullable', 'string', 'max:255',
+                Rule::when($this->patientId === null, [new FullName]),
+            ],
             'phone' => ['required_without:patientId', 'nullable', 'string', 'max:32'],
             'age' => ['nullable', 'numeric', 'min:0', 'max:130'],
             'visitTypeId' => ['required', 'integer'],

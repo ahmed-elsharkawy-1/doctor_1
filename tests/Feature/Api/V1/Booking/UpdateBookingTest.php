@@ -59,7 +59,7 @@ class UpdateBookingTest extends TestCase
     private function payload(array $overrides = []): array
     {
         return array_merge([
-            'patient_name' => 'سارة أحمد',
+            'patient_name' => 'سارة أحمد علي',
             'phone' => '01012225521',
             'visit_type_id' => $this->checkup->id,
             'date' => $this->saturday->toDateString(),
@@ -93,7 +93,7 @@ class UpdateBookingTest extends TestCase
     {
         $this->postJson(route('api.v1.bookings.store'), $this->payload([
             'phone' => '01098887791',
-            'patient_name' => 'ريم خالد',
+            'patient_name' => 'ريم خالد علي',
             'start_time' => '10:00',
         ]))->assertCreated();
 
@@ -150,7 +150,7 @@ class UpdateBookingTest extends TestCase
             'patient_name' => 'سارة أحمد محمد',
         ]))->assertOk();
 
-        $this->assertSame('سارة أحمد', $this->booking->patient->refresh()->name);
+        $this->assertSame('سارة أحمد علي', $this->booking->patient->refresh()->name);
 
         $this->putJson(route('api.v1.bookings.update', $this->booking), $this->payload([
             'patient_name' => 'سارة أحمد محمد',
@@ -175,12 +175,12 @@ class UpdateBookingTest extends TestCase
     public function test_changing_the_phone_moves_the_booking_to_another_patient(): void
     {
         $this->putJson(route('api.v1.bookings.update', $this->booking), $this->payload([
-            'patient_name' => 'ريم خالد',
+            'patient_name' => 'ريم خالد علي',
             'phone' => '01098887791',
         ]))->assertOk();
 
         $this->assertSame(2, Patient::count());
-        $this->assertSame('ريم خالد', $this->booking->refresh()->patient->name);
+        $this->assertSame('ريم خالد علي', $this->booking->refresh()->patient->name);
     }
 
     public function test_another_clinics_booking_is_not_reachable(): void

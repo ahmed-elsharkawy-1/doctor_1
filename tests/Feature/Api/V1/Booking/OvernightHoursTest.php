@@ -94,7 +94,7 @@ class OvernightHoursTest extends TestCase
     private function book(string $startTime, string $phone = '01012225521')
     {
         return $this->postJson(route('api.v1.bookings.store'), [
-            'patient_name' => 'سارة أحمد',
+            'patient_name' => 'سارة أحمد علي',
             'phone' => $phone,
             'visit_type_id' => $this->checkup->id,
             'date' => '2026-08-10',
@@ -346,7 +346,7 @@ class OvernightHoursTest extends TestCase
         Livewire::actingAs($this->owner)->test(NewBooking::class)
             ->assertSet('date', '2026-08-10')
             ->set('visitTypeId', $this->checkup->id)
-            ->set('patientName', 'سلمى محمود')
+            ->set('patientName', 'سلمى محمود علي')
             ->set('phone', '01001234501')
             ->call('selectSlot', '02:00')
             ->call('save')

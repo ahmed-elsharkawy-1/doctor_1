@@ -84,7 +84,7 @@ class BookingConfirmationMessageTest extends TestCase
     {
         Livewire::actingAs($this->owner)
             ->test(NewBooking::class)
-            ->set('patientName', 'سارة أحمد')
+            ->set('patientName', 'سارة أحمد علي')
             ->set('phone', '01001234501')
             ->set('whatsappOptIn', $optIn)
             ->call('selectSlot', $this->firstFreeSlot())
@@ -146,7 +146,7 @@ class BookingConfirmationMessageTest extends TestCase
         $variables = OutboundMessage::where('template_key', 'booking_confirmed')->latest('id')->first()->variables;
 
         $this->assertCount(5, $variables);
-        $this->assertSame('سارة أحمد', $variables[0]);
+        $this->assertSame('سارة أحمد علي', $variables[0]);
         $this->assertSame($booking->visit_date->locale('ar')->isoFormat('D MMMM YYYY'), $variables[1]);
         $this->assertStringContainsString($booking->start_at->format('g:i'), $variables[2]);
         $this->assertSame($this->clinic->doctor->name, $variables[3]);
@@ -192,7 +192,7 @@ class BookingConfirmationMessageTest extends TestCase
         Livewire::actingAs($this->owner)
             ->test(NewBooking::class)
             ->call('selectKind', BookingKind::EMERGENCY->value)
-            ->set('patientName', 'حالة طارئة')
+            ->set('patientName', 'حالة طارئة علي')
             ->set('phone', '01001234509')
             ->call('save')
             ->assertSet('failed', false);

@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\VisitType;
 use App\Models\WaitingListEntry;
+use App\Rules\FullName;
 use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Booking\SlotAvailabilityService;
 use App\Services\V1\Booking\SlotGroup;
@@ -343,7 +344,7 @@ class BookVisit extends Component
     public function sendCode(): void
     {
         $this->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:255', new FullName],
             'phone' => ['required', 'string', 'max:32'],
         ]);
 
@@ -551,7 +552,7 @@ class BookVisit extends Component
     public function confirm(): void
     {
         $this->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:255', new FullName],
             'visitTypeId' => ['required', 'integer'],
             'date' => ['required', 'date_format:Y-m-d'],
             'startTime' => ['required', 'date_format:H:i'],
@@ -594,7 +595,7 @@ class BookVisit extends Component
     public function joinWaitingList(): void
     {
         $this->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:255', new FullName],
             'visitTypeId' => ['required', 'integer'],
             'date' => ['required', 'date_format:Y-m-d'],
         ]);

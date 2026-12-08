@@ -702,14 +702,14 @@ class WaitingListTest extends TestCase
 
         $this->postJson('/api/v1/waiting-list', [
             'date' => self::DAY,
-            'patient_name' => 'مريض بالتليفون',
+            'patient_name' => 'مريض بالتليفون علي',
             'phone' => '01077778888',
             'visit_type_id' => $this->visitType->id,
         ])
             ->assertCreated()
             ->assertJsonPath('message', __('waiting_list.added_ok', [], 'ar'))
             ->assertJsonPath('data.position', 2)
-            ->assertJsonPath('data.patient.name', 'مريض بالتليفون')
+            ->assertJsonPath('data.patient.name', 'مريض بالتليفون علي')
             ->assertJsonPath('data.visit_type.id', $this->visitType->id)
             ->assertJsonPath('data.source.value', BookingSource::CLINIC->value);
 
@@ -768,7 +768,7 @@ class WaitingListTest extends TestCase
 
         $this->clinic->update(['waiting_list_enabled' => false]);
 
-        $this->postJson('/api/v1/waiting-list', ['date' => self::DAY, 'patient_name' => 'جديد', 'phone' => '01066665555', 'visit_type_id' => $this->visitType->id])
+        $this->postJson('/api/v1/waiting-list', ['date' => self::DAY, 'patient_name' => 'جديد علي علي', 'phone' => '01066665555', 'visit_type_id' => $this->visitType->id])
             ->assertForbidden()
             ->assertJsonPath('error.code', ApiErrorCode::WAITING_LIST_DISABLED->value);
 
@@ -846,7 +846,7 @@ class WaitingListTest extends TestCase
 
         $this->postJson('/api/v1/waiting-list', [
             'date' => $next,
-            'patient_name' => 'مريض بالتليفون',
+            'patient_name' => 'مريض بالتليفون علي',
             'phone' => '01077776666',
             'visit_type_id' => $this->visitType->id,
         ])
@@ -880,7 +880,7 @@ class WaitingListTest extends TestCase
 
         $this->postJson('/api/v1/waiting-list', [
             'date' => $weekLater,
-            'patient_name' => 'مريض بالتليفون',
+            'patient_name' => 'مريض بالتليفون علي',
             'phone' => '01077776666',
             'visit_type_id' => $this->visitType->id,
         ])
@@ -891,7 +891,7 @@ class WaitingListTest extends TestCase
         // Nor a day already gone.
         $this->postJson('/api/v1/waiting-list', [
             'date' => Carbon::parse(self::DAY)->subDay()->toDateString(),
-            'patient_name' => 'مريض بالتليفون',
+            'patient_name' => 'مريض بالتليفون علي',
             'phone' => '01077776666',
             'visit_type_id' => $this->visitType->id,
         ])
@@ -909,7 +909,7 @@ class WaitingListTest extends TestCase
     {
         Sanctum::actingAs($this->secretary);
 
-        $this->postJson('/api/v1/waiting-list', ['date' => self::DAY, 'patient_name' => 'جديد', 'phone' => '01066665555'])
+        $this->postJson('/api/v1/waiting-list', ['date' => self::DAY, 'patient_name' => 'جديد علي علي', 'phone' => '01066665555'])
             ->assertUnprocessable()
             ->assertJsonStructure(['error' => ['fields' => ['visit_type_id']]]);
 

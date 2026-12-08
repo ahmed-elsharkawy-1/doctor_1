@@ -63,7 +63,7 @@ class BookingConfirmationIsAutomaticTest extends TestCase
     private function book(array $overrides = []): TestResponse
     {
         return $this->postJson(route('api.v1.bookings.store'), array_merge([
-            'patient_name' => 'سارة أحمد',
+            'patient_name' => 'سارة أحمد علي',
             'phone' => '01099500001',
             'visit_type_id' => $this->clinic->visitTypes()->active()->first()->id,
             'date' => '2026-09-12',
