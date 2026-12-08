@@ -114,7 +114,7 @@ class SlotHoldEndpointTest extends TestCase
             ->json('data.token');
 
         $this->postJson(route('api.v1.bookings.store'), [
-            'patient_name' => 'سارة أحمد',
+            'patient_name' => 'سارة أحمد علي',
             'phone' => '01012225521',
             'visit_type_id' => $this->visitTypeId(),
             'date' => self::DAY,

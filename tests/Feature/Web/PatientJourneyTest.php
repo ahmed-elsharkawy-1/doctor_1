@@ -261,7 +261,7 @@ class PatientJourneyTest extends TestCase
         Sanctum::actingAs($this->owner);
 
         $created = $this->postJson(route('api.v1.bookings.store'), [
-            'patient_name' => 'هدى سالم',
+            'patient_name' => 'هدى سالم علي',
             'phone' => '01099887766',
             'whatsapp_opt_in' => false,
             'visit_type_id' => $this->visitType->id,

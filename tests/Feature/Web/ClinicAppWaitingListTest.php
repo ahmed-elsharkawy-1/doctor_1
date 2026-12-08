@@ -60,7 +60,7 @@ class ClinicAppWaitingListTest extends TestCase
     {
         $patient = Patient::factory()->create([
             'clinic_id' => $this->clinic->id,
-            'name' => 'منى السيد',
+            'name' => 'منى السيد علي',
             'phone' => '+201012345678',
             'whatsapp_opt_in_at' => now(),
         ]);
@@ -75,7 +75,7 @@ class ClinicAppWaitingListTest extends TestCase
         $entry = $this->onTheList();
 
         $page = Livewire::actingAs($this->secretary)->test(WaitingList::class)
-            ->assertSee('منى السيد')
+            ->assertSee('منى السيد علي')
             ->assertSee(route('app.bookings.new', ['waiting_list' => $entry->id]));
 
         $page->call('remove', $entry->id)->assertSee(__('waiting_list.app.empty'));
@@ -93,7 +93,7 @@ class ClinicAppWaitingListTest extends TestCase
             ->assertSet('patientId', $entry->patient_id)
             ->assertSet('date', self::DAY)
             ->assertSet('visitTypeId', $this->visitType->id)
-            ->assertSee(__('waiting_list.app.booking_from_list', ['name' => 'منى السيد']));
+            ->assertSee(__('waiting_list.app.booking_from_list', ['name' => 'منى السيد علي']));
 
         $page->call('selectSlot', '09:00')->call('save')->assertSet('failed', false);
 

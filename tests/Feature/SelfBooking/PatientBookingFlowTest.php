@@ -362,7 +362,7 @@ class PatientBookingFlowTest extends TestCase
     {
         Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
             ->set('step', 4)
-            ->set('name', 'مجهول')
+            ->set('name', 'مجهول علي علي')
             ->set('visitTypeId', $this->visitTypeId())
             ->set('date', self::DAY)
             ->set('startTime', $this->firstFreeSlot())

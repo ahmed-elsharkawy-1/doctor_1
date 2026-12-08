@@ -230,6 +230,9 @@
         .daysum-range { display: block; text-align: end; }
         .daysum-range + .daysum-range { margin-top: 2px; }
         .daysum dd.is-off { font-weight: 600; color: #7A5410; }
+        /* Not open yet: her hours, quieter than a bookable day's, then when it opens. */
+        .daysum dd.is-soon { font-weight: 600; color: var(--muted); }
+        .daysum-opens { display: block; text-align: end; margin-top: 2px; font-size: 12.5px; color: #7A5410; }
         .daysum dd.is-full { font-weight: 600; color: var(--danger); }
 
 

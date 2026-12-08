@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Api\V1\WaitingList;
 
+use App\Rules\FullName;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreWaitingListEntryRequest extends FormRequest
 {
@@ -23,7 +25,12 @@ class StoreWaitingListEntryRequest extends FormRequest
         return [
             'date' => ['required', 'date_format:Y-m-d'],
             'patient_id' => ['nullable', 'integer'],
-            'patient_name' => ['required_without:patient_id', 'nullable', 'string', 'max:255'],
+            // A name typed for a new patient: three parts. A patient picked by
+            // id keeps the name already on file.
+            'patient_name' => [
+                'required_without:patient_id', 'nullable', 'string', 'max:255',
+                Rule::when(! $this->filled('patient_id'), [new FullName]),
+            ],
             'phone' => ['required_without:patient_id', 'nullable', 'string', 'max:32'],
             // Required: "full" depends on how long the visit is.
             'visit_type_id' => ['required', 'integer'],
