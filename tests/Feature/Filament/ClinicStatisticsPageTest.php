@@ -86,4 +86,30 @@ class ClinicStatisticsPageTest extends TestCase
             ->fillForm(['clinic_id' => $otherClinic->id])
             ->assertSee('data-card="no_show" data-state="no_data"', false);
     }
+
+    public function test_the_attendance_section_renders_its_tables_and_chart(): void
+    {
+        config(['clinic.statistics.min_sample' => 1]);
+        foreach ([['17:00', BookingStatus::DONE], ['17:20', BookingStatus::CANCELLED], ['17:40', BookingStatus::NO_SHOW]] as [$time, $status]) {
+            Booking::factory()
+                ->forClinic($this->clinic)
+                ->at(Carbon::parse("2026-11-10 {$time}", 'Africa/Cairo'), 20)
+                ->create(['status' => $status]);
+        }
+
+        $this->actingAs($this->admin, 'admin');
+
+        Livewire::test(ClinicStatisticsPage::class)
+            ->fillForm([
+                'clinic_id' => $this->clinic->id,
+                'from' => '2026-11-01',
+                'to' => '2026-11-30',
+            ])
+            ->assertSee(__('statistics.attendance.title'))
+            ->assertSee('data-card="attendance" data-state="ok"', false)
+            ->assertSee('data-attendance="months"', false)
+            ->assertSee('data-attendance="chart"', false)
+            ->assertSee('data-attendance="days"', false)
+            ->assertDontSee('Dantas et al. 2018');
+    }
 }

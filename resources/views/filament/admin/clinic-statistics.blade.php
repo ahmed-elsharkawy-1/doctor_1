@@ -183,6 +183,11 @@
             </x-filament::section>
         </div>
 
+        {{-- 9b. Attendance and cancellations: totals, months, days, studies --}}
+        @if ($result->attendance !== [])
+            @include('filament.admin.partials.attendance', ['a' => $result->attendance, 'pct' => $pct, 'result' => $result])
+        @endif
+
         {{-- 10. Top comments: anonymised, newest first --}}
         <x-filament::section :heading="__('statistics.comments.title')" :description="__('statistics.comments.hint')" data-card="comments">
             @if ($result->comments === [])

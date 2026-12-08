@@ -11,6 +11,7 @@ final class ClinicStatisticsResult
     /**
      * @param  array<string, array<string, mixed>>  $cards  keyed by metric, each with `state` and `sample`
      * @param  list<array{rating: string, date: string, comment: string}>  $comments
+     * @param  array<string, mixed>  $attendance  see AttendanceStatistics
      */
     public function __construct(
         public readonly int $clinicId,
@@ -20,6 +21,7 @@ final class ClinicStatisticsResult
         public readonly int $minSample,
         public readonly array $cards,
         public readonly array $comments,
+        public readonly array $attendance = [],
     ) {}
 
     /**
@@ -88,6 +90,8 @@ final class ClinicStatisticsResult
             $add('satisfaction', "level_{$level}_percent", $numbers['percent'], $c['satisfaction']['sample']);
         }
 
+        $this->addAttendance($rows);
+
         foreach ($this->comments as $comment) {
             $rows[] = [
                 $this->clinicName,
@@ -101,6 +105,48 @@ final class ClinicStatisticsResult
         }
 
         return $rows;
+    }
+
+    /**
+     * Attendance and cancellations: the range's totals, then one block per
+     * month with that month's own dates. Percentages are already null below
+     * the minimum sample.
+     *
+     * @param  list<list<string>>  $rows
+     */
+    private function addAttendance(array &$rows): void
+    {
+        if (($this->attendance['totals'] ?? null) === null) {
+            return;
+        }
+
+        $measures = ['working_days', 'capacity', 'avg_capacity', 'total', 'attended', 'attended_pct', 'cancelled',
+            'cancelled_pct', 'no_show', 'no_show_pct', 'lost_pct', 'avg_attended', 'of_capacity'];
+
+        $block = function (string $from, string $to, array $numbers) use (&$rows, $measures): void {
+            foreach ($measures as $measure) {
+                $value = $numbers[$measure] ?? null;
+                $rows[] = [
+                    $this->clinicName,
+                    $from,
+                    $to,
+                    __('statistics.attendance.title'),
+                    __("statistics.attendance.measures.{$measure}"),
+                    $value === null ? __('statistics.insufficient') : (string) $value,
+                    (string) $numbers['total'],
+                ];
+            }
+        };
+
+        $block($this->from, $this->to, $this->attendance['totals']);
+
+        foreach ($this->attendance['months'] as $month) {
+            $block(
+                sprintf('%s-%02d', $month['month'], $month['first_day']),
+                sprintf('%s-%02d', $month['month'], $month['last_day']),
+                $month,
+            );
+        }
     }
 
     /**
