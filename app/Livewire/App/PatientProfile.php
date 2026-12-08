@@ -98,7 +98,7 @@ class PatientProfile extends ClinicComponent
 
         $this->name = trim($this->name);
 
-        $this->validate(UpdatePatientRequest::detailRules(), [
+        $this->validate(UpdatePatientRequest::detailRules($this->patient()->name), [
             'name.required' => __('patient.edit.name_required'),
             'phone.required' => __('patient.edit.phone_required'),
         ]);

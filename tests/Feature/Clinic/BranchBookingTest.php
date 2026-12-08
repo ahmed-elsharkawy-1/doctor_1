@@ -167,7 +167,7 @@ class BranchBookingTest extends TestCase
 
         $this->withHeader('X-Branch-Id', (string) $this->tura->id)
             ->postJson(route('api.v1.bookings.store'), [
-                'patient_name' => 'سارة', 'phone' => '01012345678', 'visit_type_id' => $visitType,
+                'patient_name' => 'سارة علي علي', 'phone' => '01012345678', 'visit_type_id' => $visitType,
                 'date' => self::SATURDAY, 'start_time' => '17:00', 'booking_kind' => 'normal', 'hold_token' => $token,
             ])
             ->assertCreated();
@@ -195,7 +195,7 @@ class BranchBookingTest extends TestCase
             ->test(NewBooking::class)
             ->assertSee('عيادة الترعة')
             ->call('selectBranch', $this->tura->id)
-            ->set('patientName', 'منى')
+            ->set('patientName', 'منى علي علي')
             ->set('phone', '01012345678')
             ->call('selectDay', self::SATURDAY)
             ->call('selectSlot', '17:00')
@@ -277,7 +277,7 @@ class BranchBookingTest extends TestCase
         // 13:00 is Gedeila's: at Al-Tur'a it is outside the hours.
         $this->withHeader('X-Branch-Id', (string) $this->tura->id)
             ->postJson(route('api.v1.bookings.store'), [
-                'patient_name' => 'سارة', 'phone' => '01012345678', 'visit_type_id' => $visitType,
+                'patient_name' => 'سارة علي علي', 'phone' => '01012345678', 'visit_type_id' => $visitType,
                 'date' => self::SATURDAY, 'start_time' => '13:00', 'booking_kind' => 'normal', 'hold_token' => $token,
             ])
             ->assertStatus(409);

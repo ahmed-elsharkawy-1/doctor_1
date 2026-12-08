@@ -45,12 +45,12 @@ class PatientUpdateTest extends TestCase
 
     public function test_the_secretary_corrects_the_name_and_phone(): void
     {
-        $response = $this->update(['name' => '  منى أحمد ', 'phone' => '01098765432'])->assertOk();
+        $response = $this->update(['name' => '  منى أحمد حسن ', 'phone' => '01098765432'])->assertOk();
 
-        $this->assertSame('منى أحمد', $response->json('data.patient.name'));
+        $this->assertSame('منى أحمد حسن', $response->json('data.patient.name'));
 
         $fresh = $this->patient->fresh();
-        $this->assertSame('منى أحمد', $fresh->name);
+        $this->assertSame('منى أحمد حسن', $fresh->name);
         $this->assertSame('+201098765432', $fresh->phone);
     }
 
@@ -69,9 +69,9 @@ class PatientUpdateTest extends TestCase
 
     public function test_keeping_the_same_phone_is_fine(): void
     {
-        $this->update(['name' => 'منى علي', 'phone' => '+201012225521'])->assertOk();
+        $this->update(['name' => 'منى علي حسن', 'phone' => '+201012225521'])->assertOk();
 
-        $this->assertSame('منى علي', $this->patient->fresh()->name);
+        $this->assertSame('منى علي حسن', $this->patient->fresh()->name);
     }
 
     public function test_a_phone_that_is_another_patients_is_refused_and_names_them(): void
@@ -152,14 +152,14 @@ class PatientUpdateTest extends TestCase
 
     public function test_a_change_is_recorded_with_both_sides_and_who_made_it(): void
     {
-        $this->update(['name' => 'منى أحمد', 'phone' => '01098765432'])->assertOk();
+        $this->update(['name' => 'منى أحمد حسن', 'phone' => '01098765432'])->assertOk();
 
         $change = PatientDetailChange::sole();
 
         $this->assertSame($this->patient->id, $change->patient_id);
         $this->assertSame($this->clinic->id, $change->clinic_id);
         $this->assertSame('منى', $change->old_name);
-        $this->assertSame('منى أحمد', $change->new_name);
+        $this->assertSame('منى أحمد حسن', $change->new_name);
         $this->assertSame('+201012225521', $change->old_phone);
         $this->assertSame('+201098765432', $change->new_phone);
         $this->assertSame(PatientDetailChangeSource::PATIENT_PAGE, $change->source);
@@ -186,11 +186,11 @@ class PatientUpdateTest extends TestCase
 
     public function test_every_change_is_kept_newest_first(): void
     {
-        $this->update(['name' => 'منى أحمد', 'phone' => '01012225521'])->assertOk();
+        $this->update(['name' => 'منى أحمد حسن', 'phone' => '01012225521'])->assertOk();
         $this->update(['name' => 'منى أحمد علي', 'phone' => '01012225521'])->assertOk();
 
         $this->assertSame(
-            ['منى أحمد علي', 'منى أحمد'],
+            ['منى أحمد علي', 'منى أحمد حسن'],
             $this->patient->detailChanges()->pluck('new_name')->all(),
         );
     }
@@ -199,7 +199,7 @@ class PatientUpdateTest extends TestCase
     {
         Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201098765432']);
 
-        $this->update(['name' => 'منى أحمد', 'phone' => '01098765432'])->assertStatus(422);
+        $this->update(['name' => 'منى أحمد حسن', 'phone' => '01098765432'])->assertStatus(422);
 
         $this->assertSame(0, PatientDetailChange::count());
     }
@@ -208,7 +208,7 @@ class PatientUpdateTest extends TestCase
     {
         app(PatientService::class)->findOrCreate(
             $this->clinic,
-            'منى محمود',
+            'منى محمود حسن',
             PhoneNumber::parse('01012225521', $this->clinic->country_code),
             updateName: true,
         );
@@ -216,7 +216,7 @@ class PatientUpdateTest extends TestCase
         $change = PatientDetailChange::sole();
 
         $this->assertSame('منى', $change->old_name);
-        $this->assertSame('منى محمود', $change->new_name);
+        $this->assertSame('منى محمود حسن', $change->new_name);
         $this->assertNull($change->new_phone);
         $this->assertSame(PatientDetailChangeSource::BOOKING, $change->source);
         $this->assertSame($this->secretary->id, $change->changed_by);
@@ -224,10 +224,10 @@ class PatientUpdateTest extends TestCase
 
     public function test_the_patient_file_carries_the_changes(): void
     {
-        $this->update(['name' => 'منى أحمد', 'phone' => '01098765432'])
+        $this->update(['name' => 'منى أحمد حسن', 'phone' => '01098765432'])
             ->assertOk()
             ->assertJsonPath('data.detail_changes.0.old_name', 'منى')
-            ->assertJsonPath('data.detail_changes.0.new_name', 'منى أحمد')
+            ->assertJsonPath('data.detail_changes.0.new_name', 'منى أحمد حسن')
             ->assertJsonPath('data.detail_changes.0.old_phone.value', '+201012225521')
             ->assertJsonPath('data.detail_changes.0.new_phone.value', '+201098765432')
             ->assertJsonPath('data.detail_changes.0.source.value', 'patient_page')
@@ -236,5 +236,15 @@ class PatientUpdateTest extends TestCase
         $this->getJson(route('api.v1.patients.show', $this->patient))
             ->assertOk()
             ->assertJsonCount(1, 'data.detail_changes');
+    }
+
+    /** A new name must be in three parts; the short one on file may stay. */
+    public function test_a_changed_name_must_be_in_three_parts(): void
+    {
+        $this->update(['name' => 'منى أحمد', 'phone' => '01098765432'])
+            ->assertStatus(422)
+            ->assertJsonStructure(['error' => ['fields' => ['name']]]);
+
+        $this->assertSame('منى', $this->patient->fresh()->name);
     }
 }
