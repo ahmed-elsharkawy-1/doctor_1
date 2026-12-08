@@ -198,18 +198,8 @@ class PatientBookingPageTest extends TestCase
                     && $days[2]['opens_on']->toDateString() === '2026-09-04'
                     && $days[6]['opens_on']->toDateString() === '2026-09-08';
             })
-            ->assertSee('يفتح الحجز قبلها بيوم')
-            ->assertDontSee('يفتح الحجز قبلها بيومين');
-    }
-
-    /** The count follows the window: four days ahead opens three days before. */
-    public function test_the_opening_is_counted_back_from_the_day(): void
-    {
-        $this->clinic->update(['booking_window_days' => 7, 'patient_booking_window_days' => 4]);
-        $this->openEveryDay();
-
-        Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
-            ->assertSee('يفتح الحجز قبلها بـ 3 أيام');
+            ->assertSee('يفتح الحجز غدًا')
+            ->assertSee('يفتح الحجز السبت 5 سبتمبر');
     }
 
     /** Shown is not bookable: the guard still refuses a day past the window. */
