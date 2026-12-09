@@ -48,6 +48,8 @@ class Clinic extends Model
         'self_booking_enabled',
         'otp_required',
         'no_show_block_enabled',
+        'overbooking_enabled',
+        'overbooking_daily_cap',
         'waiting_list_enabled',
         'waiting_list_max_per_day',
         'whatsapp_enabled',
@@ -104,6 +106,8 @@ class Clinic extends Model
             'self_booking_enabled' => 'boolean',
             'otp_required' => 'boolean',
             'no_show_block_enabled' => 'boolean',
+            'overbooking_enabled' => 'boolean',
+            'overbooking_daily_cap' => 'integer',
             'waiting_list_enabled' => 'boolean',
             'waiting_list_max_per_day' => 'integer',
             'whatsapp_enabled' => 'boolean',
@@ -632,5 +636,18 @@ class Clinic extends Model
     public function scopeActive(Builder $query): void
     {
         $query->where('is_active', true);
+    }
+
+    /**
+     * How many slots a day may take a second booking (Phase 5): the
+     * clinic's own number, or the platform default. Zero when it is off.
+     */
+    public function overbookingCap(): int
+    {
+        if (! $this->overbooking_enabled) {
+            return 0;
+        }
+
+        return max(0, $this->overbooking_daily_cap ?? (int) config('clinic.self_booking.reliability.overbooking.daily_cap'));
     }
 }

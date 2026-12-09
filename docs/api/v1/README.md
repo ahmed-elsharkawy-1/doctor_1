@@ -684,6 +684,21 @@ Changing the phone moves the booking to a different patient.
 
 ---
 
+
+### Smart overbooking
+
+When a clinic has it on, a slot held by a likely no-show (a patient who is
+not committed, banned, or flagged as a possible duplicate file) takes a
+second booking. Never the first two slots of a period, never two shared
+slots side by side, and at most the clinic's daily cap (4 by default).
+
+- `GET /slots`: such a slot is `is_available: true` with `shared: true`.
+  Show «مشترك»; booking it works like any other slot.
+- Booking: `shares_slot_with` on the second booking is the first one's id.
+  The two are one place in the line (tracking page, TV, WhatsApp turn
+  alert). If both come, the first booked goes in first.
+- The public booking page offers the slot as an ordinary one.
+
 ## 9. Booking Status
 
 Cards are ordered as described under the calendar (§ above): the doctor's

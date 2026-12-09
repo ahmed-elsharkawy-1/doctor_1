@@ -268,6 +268,12 @@
                                 </div>
                             @endif
 
+                            @if (isset($partners[$booking->id]))
+                                <div style="margin-top:0.3rem" data-shared-slot>
+                                    <span class="pill pill-warn">{{ __('app.booking.shared_with', ['name' => $bookings->firstWhere('id', $partners[$booking->id])?->patient?->name]) }}</span>
+                                </div>
+                            @endif
+
                             @if (isset($possibleMatches[$booking->patient_id]))
                                 <div style="margin-top:0.3rem">
                                     <a class="pill pill-warn" href="{{ route('app.patients.show', $booking->patient_id) }}">{{ __('reliability.match.pill') }}</a>

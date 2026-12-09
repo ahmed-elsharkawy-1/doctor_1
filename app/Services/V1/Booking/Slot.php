@@ -16,10 +16,20 @@ final class Slot
         public readonly Carbon $startAt,
         public readonly Carbon $endAt,
         public readonly bool $isAvailable,
+        /**
+         * Smart overbooking: the booking this free slot would share. Null
+         * for an ordinary slot.
+         */
+        public readonly ?int $sharesWith = null,
     ) {}
 
     public function unavailable(): self
     {
         return new self($this->startAt, $this->endAt, false);
+    }
+
+    public function isShared(): bool
+    {
+        return $this->isAvailable && $this->sharesWith !== null;
     }
 }

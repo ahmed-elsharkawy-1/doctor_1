@@ -325,6 +325,9 @@
                                 wire:click="selectSlot('{{ $slot->startAt->format('H:i') }}')">
                             {{ $clock($slot->startAt) }}
                             <x-after-midnight :show="! $slot->startAt->isSameDay($availability->date)" />
+                            @if ($slot->isShared())
+                                <span class="muted" data-shared-slot title="{{ __('app.booking.shared_slot_hint') }}">· {{ __('app.booking.shared_slot') }}</span>
+                            @endif
                         </button>
                     @endforeach
                 </div>

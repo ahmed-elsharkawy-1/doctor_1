@@ -567,6 +567,16 @@ return [
                 'default' => 3,
                 'pediatrics' => 6,
             ],
+
+            // Smart overbooking (Phase 5): how many slots a day may take a
+            // second booking, when a clinic has it on and no number of its own.
+            // About 3 no-shows a day plus late cancels never refilled.
+            'overbooking' => [
+                'daily_cap' => 4,
+                // Never in the first slots of a period: a pair there pushes
+                // the whole evening late if both come.
+                'skip_first_slots' => 2,
+            ],
         ],
 
         /*

@@ -7,6 +7,7 @@ use App\Enums\BookingStatus;
 use App\Models\Booking;
 use App\Models\Branch;
 use App\Models\Clinic;
+use App\Services\V1\Reliability\SharedSlots;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -96,13 +97,18 @@ class QueuePositionService
             ->reject(fn (Booking $each): bool => $each->id === $booking->id)
             ->values();
 
+        // Smart overbooking: two bookings sharing a slot are one place. Neither
+        // waits for the other, and whoever is behind them counts them once.
+        $partners = SharedSlots::partners($queue);
+        $partner = $partners[$booking->id] ?? null;
+
         // The line: everyone still to go in who counts at all — every normal
         // booking, and the emergencies already in the clinic.
         $line = $queue
             ->reject(fn (Booking $each): bool => $each->status === BookingStatus::WITH_DOCTOR)
             ->filter(fn (Booking $each): bool => $each->booking_kind === BookingKind::NORMAL
                 || $each->status === BookingStatus::ARRIVED)
-            ->reject(fn (Booking $each): bool => $each->id === $booking->id)
+            ->reject(fn (Booking $each): bool => $each->id === $booking->id || $each->id === $partner)
             ->values();
 
         // Their own visit is under way: nobody is ahead any more.
@@ -110,13 +116,17 @@ class QueuePositionService
             ? collect()
             : $line->filter(fn (Booking $each): bool => $this->isAhead($each, $booking))->values();
 
-        $total = $line->count() + 1 + $withDoctor->count();
+        $places = fn (Collection $bookings): int => $bookings
+            ->unique(fn (Booking $each): int => min($each->id, $partners[$each->id] ?? $each->id))
+            ->count();
+
+        $total = $places($line) + 1 + $withDoctor->count();
         $emergencies = $line->where('booking_kind', BookingKind::EMERGENCY)->count()
             + $withDoctor->where('booking_kind', BookingKind::EMERGENCY)->count()
             + ($booking->booking_kind === BookingKind::EMERGENCY ? 1 : 0);
 
         return new QueuePosition(
-            ahead: $ahead->count(),
+            ahead: $places($ahead),
             total: $total,
             normal: $total - $emergencies,
             emergency: $emergencies,
@@ -131,7 +141,7 @@ class QueuePositionService
                 BookingStatus::ARRIVED,
                 BookingStatus::WITH_DOCTOR,
             ], true),
-            aheadNormal: $ahead->where('booking_kind', BookingKind::NORMAL)->count(),
+            aheadNormal: $places($ahead->where('booking_kind', BookingKind::NORMAL)),
             aheadEmergency: $ahead->where('booking_kind', BookingKind::EMERGENCY)->count(),
             // Someone else is in the room: nobody ahead means next, not now.
             doctorBusy: $booking->status !== BookingStatus::WITH_DOCTOR

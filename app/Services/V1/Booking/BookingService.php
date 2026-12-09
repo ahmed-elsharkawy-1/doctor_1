@@ -70,10 +70,12 @@ class BookingService
                 $this->onlineClosedDays->assertOpen($clinic, $data->date);
             }
 
+            $slot = null;
+
             if ($data->bookingKind === BookingKind::NORMAL) {
                 // Asked with this caller's own hold, so the slot they have
                 // been sitting on is free to them and to nobody else.
-                $this->guard->ensureFree($clinic, $this->clinicDate($clinic, $data->date), $startAt, $visitType, holdToken: $data->holdToken, branch: $branch);
+                $slot = $this->guard->ensureFree($clinic, $this->clinicDate($clinic, $data->date), $startAt, $visitType, holdToken: $data->holdToken, branch: $branch);
             } elseif (! $branch->is_active) {
                 // An emergency skips the slot grid, but not the rule that a
                 // deactivated branch takes no new booking (ELA-16).
@@ -106,6 +108,8 @@ class BookingService
                 'source' => $data->source,
                 'referral' => $data->referral,
                 'device_key' => $data->deviceKey,
+                // A risky patient's slot taken a second time (overbooking).
+                'shares_slot_with' => $slot?->sharesWith,
                 'arrived_at' => $startsInsideClinic ? $now : null,
                 'queue_entered_at' => $startsInsideClinic ? $now : null,
                 'notes' => $data->notes,
@@ -185,9 +189,12 @@ class BookingService
                 && $booking->visit_date->toDateString() === $this->clinicDate($clinic, $data->date)->toDateString()
                 && $booking->start_at?->format('Y-m-d H:i') === $startAt?->format('Y-m-d H:i');
 
+            // Keeps its pair when it keeps its slot; a new slot decides anew.
+            $sharesWith = $keepsItsSlot ? $booking->shares_slot_with : null;
+
             if ($data->bookingKind === BookingKind::NORMAL && ! $keepsItsSlot) {
                 // An edit stays at the booking's own branch (ELA-18).
-                $this->guard->ensureFree($clinic, $this->clinicDate($clinic, $data->date), $startAt, $visitType, $booking->id, $data->holdToken, $booking->branch);
+                $sharesWith = $this->guard->ensureFree($clinic, $this->clinicDate($clinic, $data->date), $startAt, $visitType, $booking->id, $data->holdToken, $booking->branch)->sharesWith;
             }
 
             $patient = $this->patientFor($clinic, $data, $phone);
@@ -213,6 +220,7 @@ class BookingService
                 'arrived_at' => $startsInsideClinic ? $now : $booking->arrived_at,
                 'queue_entered_at' => $startsInsideClinic ? $now : $booking->queue_entered_at,
                 'notes' => $data->notes,
+                'shares_slot_with' => $sharesWith,
             ]);
 
             $booking->refresh();

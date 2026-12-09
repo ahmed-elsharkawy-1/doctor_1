@@ -106,12 +106,15 @@ the public page's verified-phone session. Done as expand → migrate → contrac
 - Gate: under 1 in 3 flags dismissed.
 - Blocked by: Phase 3
 
-### Phase 5: Smart overbooking (fog, researched at pickup)
-Slots held by Not committed or flagged bookings take a second booking; never the first 2
-slots of a period, never two in a row, 4 a day by default; both share one queue
-number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
-`QueuePositionService` and the TV, and a change to how WhatsApp queue updates count
-"ahead of you". Not designed until Phases 1–2 show how many no-shows are left.
+### Phase 5: Smart overbooking
+Verified when: a risky slot shows as free (public page and secretary), the second booking is stored as sharing it, the cap and spacing hold, and the pair is one position on the TV, the tracking page and the WhatsApp turn alert.
+
+- 5.1 (M): Which slots open. `SharedSlots` decides, on read, which booked slots take a second booking: the host is a normal booking whose patient is not committed, banned, or has a possible match (Phase 3a/4); never in the first 2 slots of a period; never next to another shared slot (by booking order); at most `overbooking_daily_cap` (default 4) a day, existing pairs counted first, then earliest. `SlotAvailabilityService` marks the slot free when the new visit overlaps nothing but its host. Off unless the clinic's own switch `overbooking_enabled` is on.
+  - Files: migration (`clinics.overbooking_enabled`, `clinics.overbooking_daily_cap`, `bookings.shares_slot_with`), `SlotAvailabilityService`, `Slot`, `BookingService`, `SharedSlots`, ClinicForm.
+  - Blocked by: Phase 4
+- 5.2 (S): One position. `QueuePositionService` counts a pair as one place, and the partner is never ahead of the other; the expected time still adds both visits. The TV shows a pair as one row with both names. The secretary's slot grid marks a shared slot «مشترك»; the queue card shows the partner.
+  - Blocked by: 5.1
+- Gate: under 1 collision (both came) per clinic per week.
 
 ## Decision log
 
@@ -150,11 +153,16 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | Name match in Phase 4 (4.1) | Kept at the full three-part name from 3a, not the plan's first two names | The 3a decision; 3a already raises every same-name file on another number, so 4.1 needed nothing more |
 | Device signal (4.2) | Random first-party cookie on the booking page, stored on the booking as a keyed hash; raised only when one of the two files is banned or not committed, and never between files on the same number | Same browser on another number is ordinary for a family; the abuse case is a risky file coming back on a new number |
 | Privacy policy | Names the booking-page cookie | It lists what is collected |
+| Overbooking switch (5) | Its own per-clinic switch, off by default, cap 4 next to it | Decided 2026-12-09; turned on per clinic once no-show numbers justify it |
+| Who takes the second booking (5) | Public page and secretary; the secretary sees «مشترك» | Decided 2026-12-09 |
+| Telling the second patient (5) | Not told; same position as the first | Decided 2026-12-09, as the spec |
+| TV and "ahead" count (5) | A pair is one position: one TV row with both names; neither is ahead of the other | Decided 2026-12-09, as the spec |
+| Risky host (5) | Not committed, banned, or a possible match, read when availability is asked | Same signals as the calls screen; computed on read like the rest |
+| Pair record (5) | `bookings.shares_slot_with` on the second booking | Needed for one position and for counting collisions; a cancelled host leaves the second alone |
 | Legacy API fields | `counted_no_shows`, `threshold`, `window_days` kept; `points`, `points_threshold`, `paused_until` added | Older app builds keep working |
 
 ## Not yet specified
 - Later: the report's "risky time windows" (when the doctor may wait with nobody to see) and a call-list endpoint for the mobile app.
-- Phase 5: fog.
 
 ## Always / Never
 - Always: the secretary can book anyone by hand; detection never blocks a booking; every rule behind a per-clinic switch.
@@ -169,4 +177,4 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | 3a Linking files (one patient, several numbers) | built, tests green; PR stacked on Phase 2 |
 | 3b Several patients on one phone | built, tests green; PR stacked on Phase 3a |
 | 4 Detection | built, tests green; PR stacked on Phase 3b. Gate (under 1 in 3 flags dismissed) measured after rollout |
-| 5 Smart overbooking | not started |
+| 5 Smart overbooking | built, tests green; PR stacked on Phase 4. Off per clinic until switched on; gate (under 1 collision a week) measured after rollout |

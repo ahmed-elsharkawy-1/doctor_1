@@ -56,6 +56,7 @@ return [
         'message_failed' => 'The reminder message failed',
         'blocked' => 'Blocked from online booking',
         'shared_phone_risky' => 'A new name on a number whose other patient is banned or not committed — call and confirm who is coming',
+        'shared_slot' => 'Shares the slot with another patient — if this one says no, the slot is the other’s alone',
         'possible_match' => 'May be the same patient as a file on another number — check the patient page',
     ],
 

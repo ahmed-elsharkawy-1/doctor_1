@@ -325,6 +325,10 @@ return [
         'on_phone_pick' => 'اختيار',
         'on_phone_new' => 'شخص جديد على نفس الرقم',
         'on_phone_choose' => 'هذا الرقم مسجل عليه مرضى بأسماء أخرى. اختر صاحب الكشف من القائمة، أو علّم «شخص جديد على نفس الرقم».',
+        // Smart overbooking: a slot two bookings share.
+        'shared_slot' => 'مشترك',
+        'shared_slot_hint' => 'موعد لمريض معرض للغياب: يقبل حجزًا تانيًا. لو الاتنين جم، اللي حجز الأول يدخل الأول.',
+        'shared_with' => 'موعد مشترك مع :name',
         'upcoming_open' => 'عرض الحجز',
         'patient_name' => 'الاسم',
         'phone' => 'الموبايل',

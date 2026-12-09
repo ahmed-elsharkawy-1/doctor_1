@@ -2901,6 +2901,9 @@ components:
               start_time: { $ref: "#/components/schemas/Display" }
               end_time: { $ref: "#/components/schemas/Display" }
               is_available: { type: boolean }
+              shared:
+                type: boolean
+                description: Free only because a likely no-show holds it (smart overbooking); booking it shares the slot. Show «مشترك». Staff app only; the public page never says so.
               after_midnight:
                 type: boolean
                 description: |
@@ -3090,6 +3093,12 @@ components:
             self-booked visit is `booked` like any other and needs no
             approval from the clinic to become real. Informational — it
             drives a badge and a filter, never a rule.
+        shares_slot_with:
+          type: [integer, "null"]
+          description: |
+            Smart overbooking: the id of the booking this one shares its slot
+            with, set on the second of the two. The pair is one place in the
+            line; if both come, the first booked goes in first.
         patient_response:
           oneOf:
             - allOf: [{ $ref: "#/components/schemas/Display" }]
