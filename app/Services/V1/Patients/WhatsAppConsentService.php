@@ -23,26 +23,44 @@ use Illuminate\Support\Collection;
  */
 class WhatsAppConsentService
 {
+    /**
+     * Stops messages to this patient's number: everyone on it at this
+     * clinic, since a message for any of them reaches the same phone.
+     */
     public function stop(Patient $patient, WhatsAppOptOutSource $source): Patient
     {
-        $patient->forceFill([
-            'whatsapp_opt_in_at' => null,
-            'whatsapp_opted_out_at' => $patient->whatsapp_opted_out_at ?? Carbon::now(),
-            'whatsapp_opt_out_source' => $patient->whatsapp_opt_out_source ?? $source,
-        ])->save();
+        foreach ($this->onTheSamePhone($patient) as $onPhone) {
+            $onPhone->forceFill([
+                'whatsapp_opt_in_at' => null,
+                'whatsapp_opted_out_at' => $onPhone->whatsapp_opted_out_at ?? Carbon::now(),
+                'whatsapp_opt_out_source' => $onPhone->whatsapp_opt_out_source ?? $source,
+            ])->save();
+        }
 
-        return $patient;
+        return $patient->refresh();
     }
 
+    /** Turns messages back on for the number: everyone on it at this clinic. */
     public function resume(Patient $patient): Patient
     {
-        $patient->forceFill([
-            'whatsapp_opt_in_at' => Carbon::now(),
-            'whatsapp_opted_out_at' => null,
-            'whatsapp_opt_out_source' => null,
-        ])->save();
+        foreach ($this->onTheSamePhone($patient) as $onPhone) {
+            $onPhone->forceFill([
+                'whatsapp_opt_in_at' => Carbon::now(),
+                'whatsapp_opted_out_at' => null,
+                'whatsapp_opt_out_source' => null,
+            ])->save();
+        }
 
-        return $patient;
+        return $patient->refresh();
+    }
+
+    /** @return Collection<int, Patient> this patient and anyone sharing the number, at the same clinic */
+    private function onTheSamePhone(Patient $patient): Collection
+    {
+        return Patient::query()
+            ->where('clinic_id', $patient->clinic_id)
+            ->where('phone', $patient->phone)
+            ->get();
     }
 
     /**

@@ -79,6 +79,10 @@ enum ApiErrorCode: string
     case PATIENT_NOT_FOUND = 'PATIENT_NOT_FOUND';
     case INVALID_PHONE_NUMBER = 'INVALID_PHONE_NUMBER';
     case DUPLICATE_PHONE = 'DUPLICATE_PHONE';
+    /** The phone already holds as many patients as the clinic allows. */
+    case PHONE_FULL = 'PHONE_FULL';
+    /** The phone holds several patients and the booking did not say which. */
+    case PATIENT_NOT_CHOSEN = 'PATIENT_NOT_CHOSEN';
 
     // Phone verification, for patient self-booking
     case OTP_RATE_LIMITED = 'OTP_RATE_LIMITED';

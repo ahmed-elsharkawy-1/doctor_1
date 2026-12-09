@@ -34,6 +34,31 @@ final class VerifiedPhoneSession
     }
 
     /**
+     * Who on the proved number is booking: a patient id, or 'new' for
+     * somebody not on file yet. Stored beside the proof and dropped with it,
+     * so a choice never outlives the number it was made on. The caller
+     * checks the id is on that number before storing it.
+     */
+    public function choose(Clinic $clinic, int|string $patient): void
+    {
+        $stored = session()->get($this->key($clinic));
+
+        if (is_array($stored)) {
+            session()->put($this->key($clinic), ['patient' => $patient] + $stored);
+        }
+    }
+
+    /** The choice made on the current proof, or null when none was. */
+    public function chosen(Clinic $clinic): int|string|null
+    {
+        if ($this->phoneFor($clinic) === null) {
+            return null;
+        }
+
+        return session()->get($this->key($clinic))['patient'] ?? null;
+    }
+
+    /**
      * The verified number, or null when there is none or it has gone stale.
      *
      * With `$proofRequired`, a number taken on trust does not count: OTP was

@@ -317,6 +317,7 @@ class BookingService
             $data->age,
             $data->whatsappOptIn,
             $data->updatePatientName,
+            $data->newPatient,
         );
     }
 

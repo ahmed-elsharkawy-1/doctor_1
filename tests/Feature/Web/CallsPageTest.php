@@ -88,6 +88,37 @@ class CallsPageTest extends TestCase
         $this->assertTrue($sections['watch']->isEmpty());
     }
 
+    public function test_a_new_name_on_a_banned_number_is_called(): void
+    {
+        $banned = Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'name' => 'عزه السيد حسن',
+            'phone' => '+201012225521',
+            'online_booking_blocked_at' => now(),
+        ]);
+        $child = Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'name' => 'يوسف محمد حسن',
+            'phone' => '+201012225521',
+        ]);
+        $this->tomorrowAt($child, '18:10');
+
+        $calm = Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'name' => 'سلمى محمد حسن',
+            'phone' => '+201012225599',
+        ]);
+        $this->tomorrowAt($calm, '18:30');
+
+        $sections = app(CallList::class)->for($this->clinic, $this->clinic->firstBranch(), $this->tomorrow);
+
+        $this->assertSame([$child->id], $sections['high']->pluck('booking.patient_id')->all());
+        $this->assertContains('shared_phone_risky', $sections['high'][0]->notes);
+        $this->assertSame([$calm->id], $sections['new']->pluck('booking.patient_id')->all());
+        $this->assertNotContains('shared_phone_risky', $sections['new'][0]->notes);
+        $this->assertNotSame($banned->id, $child->id);
+    }
+
     public function test_the_page_shows_tomorrow_by_default(): void
     {
         $missed = $this->patient('عزه السيد حسن');

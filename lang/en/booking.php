@@ -277,6 +277,14 @@ return [
         'price' => 'Fee',
         'minutes' => ':count min',
         'minutes_count' => '{1} one minute|[2,*] :count minutes',
+        // Several patients on one number: who this booking is for.
+        'who_title' => 'Who is the visit for?',
+        'who_lead' => 'The name you typed is not on this number. Pick who the visit is for, or book for someone new.',
+        'who_on_file' => 'Has a file at the clinic',
+        'who_new' => 'Someone else: :name',
+        'who_new_hint' => 'A new file on the same number',
+        'who_full' => 'This number has reached its limit of names. If the visit is for someone else, call the clinic.',
+        'who_change_number' => 'Another number',
 
         'upcoming_title' => 'You already have an appointment',
         // A patient blocked from booking here — too many no-shows, or the

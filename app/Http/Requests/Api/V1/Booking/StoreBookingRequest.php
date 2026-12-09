@@ -48,6 +48,7 @@ class StoreBookingRequest extends FormRequest
             'notes' => ['nullable', 'string', 'max:2000'],
             // Confirms replacing the stored name when the phone is known.
             'update_patient_name' => ['nullable', 'boolean'],
+            'new_patient' => ['nullable', 'boolean'],
             // Set when booking from the call list, so the postponed booking is
             // linked to its replacement and drops off the worklist.
             'rebooking_for_booking_id' => ['nullable', 'integer'],

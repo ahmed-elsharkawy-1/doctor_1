@@ -321,6 +321,31 @@
                     <p class="hint" style="text-align: center">{{ __('booking.self_booking.upcoming_change') }}</p>
                 @endif
 
+                {{-- Who on this number is booking -------------------------- --}}
+                @if ($stage === 'who')
+                    <div style="text-align: center; padding-top: 4px">
+                        <h1 class="h1">{{ __('booking.self_booking.who_title') }}</h1>
+                        <p class="hint" style="margin: 7px 0 0">{{ __('booking.self_booking.who_lead') }}</p>
+                    </div>
+                    <div class="branch-cards" style="margin-top: 14px" role="group" aria-label="{{ __('booking.self_booking.who_title') }}">
+                        @foreach ($whoOptions as $option)
+                            <button type="button" class="branch-card" wire:key="who-{{ $option->id }}" wire:click="choosePatient({{ $option->id }})" wire:loading.attr="disabled">
+                                <strong>{{ $option->name }}</strong>
+                                <span>{{ __('booking.self_booking.who_on_file') }}</span>
+                            </button>
+                        @endforeach
+                        @if ($phoneHasRoom)
+                            <button type="button" class="branch-card" style="grid-column: 1 / -1" wire:click="chooseNewPatient" wire:loading.attr="disabled">
+                                <strong>{{ __('booking.self_booking.who_new', ['name' => trim($name)]) }}</strong>
+                                <span>{{ __('booking.self_booking.who_new_hint') }}</span>
+                            </button>
+                        @endif
+                    </div>
+                    @unless ($phoneHasRoom)
+                        <p class="hint" style="margin: 10px 0 0; text-align: center">{{ __('booking.self_booking.who_full') }}</p>
+                    @endunless
+                @endif
+
                 {{-- Not allowed to book here ------------------------------ --}}
                 @if ($stage === 'blocked')
                     <div style="text-align: center; padding-top: 4px">
@@ -705,6 +730,11 @@
                         {{ __('booking.self_booking.call_clinic') }}
                     </a>
                 @endif
+
+            @elseif ($stage === 'who')
+                <button type="button" class="btn btn-outline" wire:click="changeNumber" wire:loading.attr="disabled">
+                    {{ __('booking.self_booking.who_change_number') }}
+                </button>
 
             @elseif ($stage === 'upcoming' && $upcoming !== null)
                 <a class="btn btn-primary" href="{{ $upcoming->trackingUrl() }}">

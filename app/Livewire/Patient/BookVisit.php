@@ -242,6 +242,8 @@ class BookVisit extends Component
                     ->startAt($clinic, $this->date, (string) $this->startTime, $this->bookingBranch())
                     ->toDateString() !== $this->date,
             'upcoming' => $stage === 'upcoming' ? $this->upcoming() : null,
+            'whoOptions' => $stage === 'who' ? $this->service()->patientsOnVerifiedPhone($clinic) : collect(),
+            'phoneHasRoom' => $stage === 'who' && $this->service()->phoneHasRoom($clinic),
             'waitingOffer' => $waitingOffer,
             // The other way out of a full day: the next one with room.
             // Offered on a full day with or without a list: the way out of a
@@ -326,6 +328,13 @@ class BookVisit extends Component
         // whose only button refuses.
         if (trim($this->name) === '') {
             return 'details';
+        }
+
+        // Several people book from one number (a mother for her children).
+        // When the typed name is not one already on it, ask who this is
+        // rather than book it under whoever happens to be on file.
+        if ($this->service()->whoChooses($clinic, $this->name)) {
+            return 'who';
         }
 
         if ($this->upcoming() !== null) {
@@ -474,6 +483,33 @@ class BookVisit extends Component
             $this->selectedVisitType(),
             $this->days($clinic),
         );
+    }
+
+    /** One of the patients already on the number is booking. */
+    public function choosePatient(int $patientId): void
+    {
+        $this->run(function () use ($patientId): void {
+            $clinic = $this->clinic();
+            $this->service()->choosePatient($clinic, $patientId);
+
+            $patient = $this->service()->verifiedPatient($clinic);
+            if ($patient !== null) {
+                $this->name = $patient->name;
+            }
+
+            $this->startPickingATime($clinic);
+        }, null);
+    }
+
+    /** Somebody not yet on the number, under the name they typed. */
+    public function chooseNewPatient(): void
+    {
+        $this->run(function (): void {
+            $clinic = $this->clinic();
+            $this->service()->choosePatient($clinic, null);
+
+            $this->startPickingATime($clinic);
+        }, null);
     }
 
     /** Back to the details screen with the proof dropped. */
