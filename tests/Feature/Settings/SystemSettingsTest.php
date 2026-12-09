@@ -34,18 +34,18 @@ class SystemSettingsTest extends TestCase
 
     public function test_an_unsaved_key_keeps_its_env_value(): void
     {
-        config(['clinic.self_booking.no_show_block.threshold' => 2]);
+        config(['clinic.self_booking.reliability.ban_points' => 2]);
 
         $this->settings()->apply();
 
-        $this->assertSame(2, config('clinic.self_booking.no_show_block.threshold'));
+        $this->assertSame(2, config('clinic.self_booking.reliability.ban_points'));
     }
 
     public function test_a_saved_key_is_what_the_app_reads(): void
     {
-        $this->settings()->set('self_booking.no_show_block.threshold', 3);
+        $this->settings()->set('self_booking.reliability.ban_points', 3);
 
-        $this->assertSame(3, config('clinic.self_booking.no_show_block.threshold'));
+        $this->assertSame(3, config('clinic.self_booking.reliability.ban_points'));
     }
 
     /** A value saved by another process (the web) reaches a worker before its next job. */
@@ -87,15 +87,15 @@ class SystemSettingsTest extends TestCase
         $this->settings()->set('messaging.driver', 'log');
     }
 
-    /** The rule itself follows: with three needed, two no-shows no longer block. */
-    public function test_the_no_show_rule_follows_the_saved_count(): void
+    /** The rule itself follows: with five points needed, two no-shows (four) no longer block. */
+    public function test_the_ban_follows_the_saved_points(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-11-10 12:00:00', 'Africa/Cairo'));
         $this->setUpClinic();
         $this->clinic->update(['no_show_block_enabled' => true]);
         $patient = Patient::factory()->create(['clinic_id' => $this->clinic->id]);
 
-        $this->settings()->set('self_booking.no_show_block.threshold', 3);
+        $this->settings()->set('self_booking.reliability.ban_points', 5);
 
         // Each marked on its own evening, as the secretary would have.
         foreach (['2026-11-02', '2026-11-09'] as $date) {

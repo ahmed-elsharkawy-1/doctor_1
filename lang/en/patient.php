@@ -30,7 +30,8 @@ return [
         'allowed' => 'Allowed',
         'blocked' => 'Blocked from online booking',
         'blocked_since' => 'Blocked since :date',
-        'counted' => 'No-shows in the last :days days: :count of :threshold',
+        'counted' => 'Points in the last :days days: :count of :threshold',
+        'paused_until' => 'Online booking paused until :date',
         'rule_off' => 'Automatic blocking is off for this clinic',
         'allow' => 'Allow online booking',
         'block' => 'Block online booking',
@@ -42,6 +43,7 @@ return [
         'clinic_bookings' => 'Clinic bookings',
         'reason' => [
             'no_shows' => 'Repeated no-shows',
+            'points' => 'Repeated no-shows or late cancels',
             'manual' => "The clinic's decision",
         ],
     ],

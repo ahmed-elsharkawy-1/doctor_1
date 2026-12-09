@@ -2,14 +2,16 @@
 
 namespace App\Services\Results\V1\Patients;
 
+use App\Enums\BookingOutcome;
 use App\Models\Patient;
 use App\Services\Results\ServiceResult;
 use App\Services\V1\Patients\OnlineBookingService;
 use App\Support\Wire;
 
 /**
- * Whether a patient may book on the public page, and how close the no-show
- * rule is to blocking them — on the patient's page, and back from the switch.
+ * Whether a patient may book on the public page, and how close the
+ * reliability rules are to blocking them — on the patient's page, and back
+ * from the switch.
  */
 final class OnlineBookingStatusResult extends ServiceResult
 {
@@ -21,6 +23,7 @@ final class OnlineBookingStatusResult extends ServiceResult
     public function toArray(): array
     {
         $reason = $this->patient->online_booking_block_reason;
+        $pausedUntil = $this->onlineBooking->pausedUntil($this->patient);
 
         return [
             'allowed' => ! $this->onlineBooking->isBlocked($this->patient),
@@ -28,11 +31,16 @@ final class OnlineBookingStatusResult extends ServiceResult
                 ? null
                 : Wire::dateTime($this->patient->online_booking_blocked_at),
             'reason' => $reason === null ? null : Wire::enum($reason, $reason->label()),
-            // What the rule is counting now: inside the window, and after the
-            // clinic last lifted a block.
+            // What the rules are counting now: inside the window, and after
+            // the clinic last lifted a block.
+            'points' => $this->onlineBooking->points($this->patient),
+            'points_threshold' => $this->onlineBooking->banPoints(),
+            // A short pause after a late cancel or a no-show; null when none.
+            'paused_until' => $pausedUntil === null ? null : Wire::dateTime($pausedUntil),
+            // Kept for older app builds: two no-shows alone reach the ban.
             'counted_no_shows' => $this->onlineBooking->countedNoShows($this->patient),
-            'threshold' => $this->onlineBooking->threshold(),
-            'window_days' => $this->onlineBooking->windowDays(),
+            'threshold' => (int) ceil($this->onlineBooking->banPoints() / max(1, BookingOutcome::NO_SHOW->points())),
+            'window_days' => $this->onlineBooking->banWindowDays(),
             // Whether no-shows block automatically at this clinic. A block set
             // by hand applies either way.
             'rule_enabled' => (bool) $this->patient->clinic->no_show_block_enabled,

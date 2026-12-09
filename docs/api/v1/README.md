@@ -707,7 +707,7 @@ booked/arrived --no_show--> no_show
 | `BOOKING_NOT_CANCELLABLE` | 400 | Cancelling a booking that is already `done`, `cancelled`, or `no_show` |
 | `BOOKING_NOT_FOUND` | 404 | |
 
-`POST /bookings/{id}/status` takes required `to`. A status never moves before the visit's day (`BOOKING_NOT_TODAY`, 409). A past day can be corrected within the last 7 days — no message is sent and no arrival or call-in time is invented; older is `BOOKING_TOO_OLD` (409). `POST /bookings/{id}/cancel` takes `reason: patient_cancelled` only. `emergency` and `incomplete` are system-set and rejected with `VALIDATION_FAILED`. A booking can be cancelled until it is completed.
+`POST /bookings/{id}/status` takes required `to`. A status never moves before the visit's day (`BOOKING_NOT_TODAY`, 409). A past day can be corrected within the last 7 days — no message is sent and no arrival or call-in time is invented; older is `BOOKING_TOO_OLD` (409). `POST /bookings/{id}/cancel` takes `reason: patient_cancelled` (the patient asked) or `clinic` (the clinic cancelled it; never held against the patient). `emergency` and `incomplete` are system-set and rejected with `VALIDATION_FAILED`. A booking can be cancelled until it is completed.
 
 Cancelling **frees the slot immediately**, whatever the reason.
 
@@ -902,10 +902,13 @@ The patient's page: who she is, a summary, and every visit newest first.
   "online_booking": {
     "allowed": false,
     "blocked_at": { "value": "2026-06-21 05:00:00", "display": "5:00 ص" },
-    "reason": { "value": "no_shows", "display": "تكرار عدم الحضور" },
+    "reason": { "value": "points", "display": "تكرار عدم الحضور أو الإلغاء المتأخر" },
+    "points": 4,
+    "points_threshold": 4,
+    "paused_until": null,
     "counted_no_shows": 2,
     "threshold": 2,
-    "window_days": 30,
+    "window_days": 60,
     "rule_enabled": true
   },
   "visits": [
@@ -939,9 +942,19 @@ A patient can be kept off the **public booking page** (`/{slug}/book`). It
 never affects the app: the clinic books a blocked patient by phone exactly as
 before, and a booking they already have is kept.
 
-- **Automatic:** `threshold` no-shows inside the last `window_days` days (2 in
-  30) block the patient, at a clinic whose rule is on (`rule_enabled`). Every
-  no-show counts, whoever made the booking. `reason.value` is `no_shows`.
+- **Automatic (the reliability rules):** at a clinic whose rules are on
+  (`rule_enabled`), a no-show is 2 points and a late cancel (the patient
+  cancelling under 5 hours before) 1; an early cancel costs nothing. At
+  `points_threshold` points inside the last `window_days` days (4 in 60) the
+  patient is blocked, `reason.value` `points` (older blocks read `no_shows`).
+  Two visits in a row booked by the clinic and attended lift it on their own.
+  Cancels with reason `clinic` or `emergency` never count, nor a cancel
+  followed within 30 minutes by a new booking (a change of time).
+- **Pause:** a late cancel closes the page for 48 hours, a no-show for 72,
+  a third early cancel inside 14 days for 48. `paused_until` says when it
+  ends (null when none); `allowed` stays true, because nothing is stored.
+- `counted_no_shows` and `threshold` (2 no-shows) are kept for older builds;
+  show `points` of `points_threshold`.
 - **By hand:** the clinic can block anyone (`reason.value` is `manual`),
   whether the rule is on or not.
 - **Lifting:** the clinic allows them again. No-shows before that moment stop
@@ -950,7 +963,8 @@ before, and a booking they already have is kept.
 Where to show it:
 
 - `online_booking` on `GET /patients/{id}` — the status, why, and how close the
-  rule is (`counted_no_shows` of `threshold`). Show the switch here.
+  rules are (`points` of `points_threshold`, and `paused_until`). Show the
+  switch here.
 - `online_booking_blocked: true` on every booking's `patient` (queue cards,
   calendar, booking details), on `POST /patients/lookup`'s `patient`, and on
   search results — show a small "ممنوع من الحجز أونلاين" badge.

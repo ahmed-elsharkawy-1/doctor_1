@@ -651,28 +651,37 @@ class PatientBookingService
     }
 
     /**
-     * Whether the patient behind the verified number may not book here — too
-     * many no-shows, or blocked by the clinic. Asked only once the number is
+     * Whether the patient behind the verified number may not book here —
+     * banned by the reliability rules or by the clinic, or inside a short
+     * pause after a late cancel or a no-show. Asked only once the number is
      * proved, so typing somebody's number reveals nothing.
      */
     public function isBlocked(Clinic $clinic): bool
     {
         $patient = $this->verifiedPatient($clinic);
 
-        return $patient !== null && $this->onlineBooking->isBlocked($patient);
+        return $patient !== null && $this->onlineBooking->isHeldBack($patient);
     }
 
     /**
-     * What a blocked patient is told. The reason is named when it is their
-     * no-shows; a block the clinic set by hand is not explained for it.
+     * What a blocked patient is told. A ban by the rules names its reason; a
+     * block by hand and a pause are not explained (a pause is silent: nothing
+     * to argue with, and no reason to try another number). Every screen
+     * offers the clinic's phone.
      */
     public function blockedMessage(Clinic $clinic): string
     {
-        $reason = $this->verifiedPatient($clinic)?->online_booking_block_reason;
+        $patient = $this->verifiedPatient($clinic);
 
-        return $reason === OnlineBookingBlockReason::MANUAL
-            ? __('booking.self_booking.blocked_lead_manual')
-            : __('booking.self_booking.blocked_lead');
+        if ($patient === null || ! $this->onlineBooking->isBlocked($patient)) {
+            return __('booking.self_booking.blocked_lead_manual');
+        }
+
+        return match ($patient->online_booking_block_reason) {
+            OnlineBookingBlockReason::NO_SHOWS => __('booking.self_booking.blocked_lead'),
+            OnlineBookingBlockReason::POINTS => __('booking.self_booking.blocked_lead_points'),
+            default => __('booking.self_booking.blocked_lead_manual'),
+        };
     }
 
     /*

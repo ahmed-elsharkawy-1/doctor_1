@@ -64,6 +64,7 @@ return [
         'patient_cancelled' => 'Cancelled by patient',
         'emergency' => 'Emergency',
         'incomplete' => 'Incomplete',
+        'clinic' => 'Cancelled by the clinic',
     ],
 
     // The patient's answer to a WhatsApp reminder. Does not itself change status.
@@ -282,6 +283,7 @@ return [
         // clinic's own decision.
         'blocked_title' => 'Online booking is not available for this number',
         'blocked_lead' => 'Sorry, online booking has been stopped for this number because of repeated missed appointments. Please contact the clinic directly to book.',
+        'blocked_lead_points' => 'Sorry, online booking has been stopped for this number because of repeated missed appointments or cancelling shortly before them. Please contact the clinic directly to book.',
         'blocked_lead_manual' => 'Sorry, online booking is not available for this number right now. Please contact the clinic directly to book.',
         'upcoming_lead' => ':patient already has an appointment with :doctor. You can follow the queue here.',
         'upcoming_change' => 'To change it, contact the clinic.',

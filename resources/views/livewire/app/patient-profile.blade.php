@@ -118,9 +118,12 @@
                 @if ($onlineBooking['rule_enabled'])
                     {{ __('patient.online_booking.counted', [
                         'days' => $onlineBooking['window_days'],
-                        'count' => $onlineBooking['counted_no_shows'],
-                        'threshold' => $onlineBooking['threshold'],
+                        'count' => $onlineBooking['points'],
+                        'threshold' => $onlineBooking['points_threshold'],
                     ]) }}
+                    @if ($onlineBooking['allowed'] && $onlineBooking['paused_until'] !== null)
+                        · {{ __('patient.online_booking.paused_until', ['date' => \Illuminate\Support\Carbon::parse($onlineBooking['paused_until']['value'])->format('Y-m-d H:i')]) }}
+                    @endif
                 @else
                     {{ __('patient.online_booking.rule_off') }}
                 @endif

@@ -15,7 +15,7 @@ use Tests\TestCase;
 
 /**
  * The rule that keeps a patient who keeps not turning up off the public
- * booking page: two no-shows inside the last 30 days, at a clinic that has it
+ * booking page: 4 points (a no-show is 2) inside the last 60 days, at a clinic that has it
  * switched on. The clinic can lift it, or impose it by hand.
  */
 class OnlineBookingBlockTest extends TestCase
@@ -83,7 +83,7 @@ class OnlineBookingBlockTest extends TestCase
         return app(OnlineBookingService::class);
     }
 
-    public function test_a_second_no_show_inside_thirty_days_blocks_the_patient(): void
+    public function test_a_second_no_show_inside_sixty_days_blocks_the_patient(): void
     {
         $this->noShow('2026-11-02');
         $this->assertFalse($this->service()->isBlocked($this->patient->fresh()));
@@ -92,19 +92,19 @@ class OnlineBookingBlockTest extends TestCase
 
         $patient = $this->patient->fresh();
         $this->assertTrue($this->service()->isBlocked($patient));
-        $this->assertSame(OnlineBookingBlockReason::NO_SHOWS, $patient->online_booking_block_reason);
+        $this->assertSame(OnlineBookingBlockReason::POINTS, $patient->online_booking_block_reason);
         $this->assertNotNull($patient->online_booking_blocked_at);
     }
 
-    public function test_no_shows_further_apart_than_thirty_days_do_not_block(): void
+    public function test_no_shows_further_apart_than_sixty_days_do_not_block(): void
     {
-        $this->noShow('2026-10-10');
+        $this->noShow('2026-09-05');
         $this->noShow('2026-11-09');
 
         $this->assertFalse($this->service()->isBlocked($this->patient->fresh()));
     }
 
-    /** The last 30 days, not the calendar month: the 1st does not wipe the slate. */
+    /** The last 60 days, not the calendar month: the 1st does not wipe the slate. */
     public function test_the_window_runs_across_the_end_of_a_month(): void
     {
         $this->noShow('2026-10-30');
@@ -237,7 +237,7 @@ class OnlineBookingBlockTest extends TestCase
         $this->service()->block($this->patient->fresh());
 
         $patient = $this->patient->fresh();
-        $this->assertSame(OnlineBookingBlockReason::NO_SHOWS, $patient->online_booking_block_reason);
+        $this->assertSame(OnlineBookingBlockReason::POINTS, $patient->online_booking_block_reason);
         $this->assertTrue($blockedAt->equalTo($patient->online_booking_blocked_at));
     }
 

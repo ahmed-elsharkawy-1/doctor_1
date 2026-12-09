@@ -2,48 +2,107 @@
 
 namespace App\Services\V1\Patients;
 
+use App\Enums\BookingOutcome;
+use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
 use App\Enums\OnlineBookingBlockReason;
 use App\Models\Clinic;
 use App\Models\Patient;
+use App\Services\V1\Reliability\BookingOutcomes;
+use App\Services\V1\Reliability\Outcome;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * Whether a patient may book on the public page.
+ * Whether a patient may book on the public page: the reliability rules.
  *
- * A patient with `clinic.self_booking.no_show_block.threshold` no-shows inside
- * the last `window_days` days is blocked from it, at a clinic with the rule
- * switched on. Every no-show counts, whoever made the booking. The clinic can
- * lift a block — only no-shows marked after that count again — or block by
- * hand, which works whether the rule is on or not.
+ * At a clinic with the rules on (`clinics.no_show_block_enabled`):
+ *  - **Pause.** A late cancel closes the page to her for 48 hours, a no-show
+ *    for 72, a third early cancel inside 14 days for 48. Nothing is stored;
+ *    it is read from her bookings, and it ends on its own.
+ *  - **Ban.** A no-show is 2 points, a late cancel 1, an early cancel 0. At
+ *    4 points inside the last 60 days she is blocked (two no-shows still
+ *    block, as the old rule did). The block is stored, and stays until the
+ *    clinic lifts it or she comes to 2 visits in a row booked by the clinic.
  *
- * Only the public page reads this. The clinic books a blocked patient by
- * phone exactly as it books anybody.
+ * Numbers in `clinic.self_booking.reliability`. What counts as a late cancel,
+ * and what does not count at all, is BookingOutcomes'.
+ *
+ * The clinic can lift a block (only what happens after that counts again,
+ * for pauses too) or block by hand, which works whether the rules are on or
+ * not. Only the public page reads any of this: the clinic books anybody by
+ * phone exactly as before.
  */
 class OnlineBookingService
 {
+    public function __construct(
+        private readonly BookingOutcomes $outcomes,
+    ) {}
+
+    /** The stored ban: by the rules or by the clinic's hand. */
     public function isBlocked(Patient $patient): bool
     {
         return $patient->online_booking_blocked_at !== null;
     }
 
+    /** Banned, or inside a pause: the public page is closed to her. */
+    public function isHeldBack(Patient $patient): bool
+    {
+        return $this->isBlocked($patient) || $this->pausedUntil($patient) !== null;
+    }
+
     /**
-     * The no-shows the rule is counting right now: inside the window, and
-     * marked after the clinic last lifted a block.
+     * When her current pause ends, or null when she is not paused. Clinic
+     * time.
+     */
+    public function pausedUntil(Patient $patient): ?Carbon
+    {
+        if (! $patient->clinic->no_show_block_enabled) {
+            return null;
+        }
+
+        $counted = $this->counted($patient);
+        $hours = config('clinic.self_booking.reliability.cooldown_hours');
+        $until = null;
+
+        foreach ($counted as $outcome) {
+            $end = match ($outcome->outcome) {
+                BookingOutcome::LATE_CANCEL => $outcome->at->copy()->addHours((int) $hours['late_cancel']),
+                BookingOutcome::NO_SHOW => $outcome->at->copy()->addHours((int) $hours['no_show']),
+                default => null,
+            };
+
+            if ($end !== null && ($until === null || $end->gt($until))) {
+                $until = $end;
+            }
+        }
+
+        $repeat = $this->repeatEarlyCancelEnd($counted, (int) $hours['repeat_early_cancel']);
+
+        if ($repeat !== null && ($until === null || $repeat->gt($until))) {
+            $until = $repeat;
+        }
+
+        return $until !== null && $until->gt($this->now($patient)) ? $until : null;
+    }
+
+    /**
+     * Her points inside the ban window, counted after the clinic last lifted
+     * a block.
+     */
+    public function points(Patient $patient): int
+    {
+        return $this->inBanWindow($patient)->sum(fn (Outcome $outcome): int => $outcome->outcome->points());
+    }
+
+    /**
+     * The no-shows inside the ban window. Two of them alone reach the ban;
+     * kept for the API's `counted_no_shows`.
      */
     public function countedNoShows(Patient $patient): int
     {
-        $clinic = $patient->clinic;
-        $since = $clinic->currentDay()->subDays($this->windowDays())->toDateString();
-
-        return $patient->bookings()
-            ->where('status', BookingStatus::NO_SHOW)
-            ->whereDate('visit_date', '>=', $since)
-            ->when(
-                $patient->online_booking_allowed_at !== null,
-                fn ($query) => $query->where('cancelled_at', '>', $patient->online_booking_allowed_at),
-            )
+        return $this->inBanWindow($patient)
+            ->filter(fn (Outcome $outcome): bool => $outcome->outcome === BookingOutcome::NO_SHOW)
             ->count();
     }
 
@@ -58,58 +117,60 @@ class OnlineBookingService
     }
 
     /**
-     * Run after a patient has been marked no-show. Blocks them when that
-     * brings them to the threshold.
+     * Run after anything that changes her record: a no-show, her cancel, a
+     * finished visit. Blocks her on reaching the points, or lifts a block
+     * the rules set once she has earned it back. Returns true when it
+     * blocked her.
      */
-    public function checkAfterNoShow(Patient $patient): bool
+    public function review(Patient $patient): bool
     {
-        if ($this->isBlocked($patient) || ! $patient->clinic->no_show_block_enabled) {
+        if ($this->isBlocked($patient)) {
+            if ($patient->online_booking_block_reason !== OnlineBookingBlockReason::MANUAL && $this->earnedLift($patient)) {
+                $this->allow($patient);
+            }
+
             return false;
         }
 
-        if ($this->countedNoShows($patient) < $this->threshold()) {
+        if (! $patient->clinic->no_show_block_enabled || $this->points($patient) < $this->banPoints()) {
             return false;
         }
 
-        $this->stamp($patient, OnlineBookingBlockReason::NO_SHOWS);
+        $this->stamp($patient, OnlineBookingBlockReason::POINTS);
 
         return true;
     }
 
     /**
-     * The same check for several patients of one clinic at once — the day
-     * closing on its own marks them in bulk.
+     * The same review for several patients of one clinic at once — the day
+     * closing on its own marks them in bulk. Returns how many it blocked.
      *
      * @param  iterable<int>  $patientIds
      */
     public function checkPatients(Clinic $clinic, iterable $patientIds): int
     {
-        if (! $clinic->no_show_block_enabled) {
-            return 0;
-        }
-
         return $clinic->patients()
             ->whereIn('id', collect($patientIds)->unique()->values())
             ->get()
-            ->filter(fn (Patient $patient) => $this->checkAfterNoShow($patient->setRelation('clinic', $clinic)))
+            ->filter(fn (Patient $patient) => $this->review($patient->setRelation('clinic', $clinic)))
             ->count();
     }
 
     /**
-     * Patients of this clinic the rule would block today and has not yet.
+     * Patients of this clinic the rules would block today and have not yet.
      *
      * @return Collection<int, Patient>
      */
     public function qualifying(Clinic $clinic): Collection
     {
-        $since = $clinic->currentDay()->subDays($this->windowDays())->toDateString();
+        $since = $clinic->currentDay()->subDays($this->banWindowDays())->toDateString();
 
+        // Only someone with a no-show or a cancel in the window can have points.
         $ids = $clinic->bookings()
-            ->where('status', BookingStatus::NO_SHOW)
+            ->whereIn('status', [BookingStatus::NO_SHOW, BookingStatus::CANCELLED])
             ->whereDate('visit_date', '>=', $since)
             ->whereNotNull('patient_id')
-            ->groupBy('patient_id')
-            ->havingRaw('count(*) >= ?', [$this->threshold()])
+            ->distinct()
             ->pluck('patient_id');
 
         return $clinic->patients()
@@ -118,8 +179,7 @@ class OnlineBookingService
             ->orderBy('id')
             ->get()
             ->each(fn (Patient $patient) => $patient->setRelation('clinic', $clinic))
-            // The lift is per patient, so the count is asked again for each.
-            ->filter(fn (Patient $patient) => $this->countedNoShows($patient) >= $this->threshold())
+            ->filter(fn (Patient $patient) => $this->points($patient) >= $this->banPoints())
             ->values();
     }
 
@@ -133,7 +193,10 @@ class OnlineBookingService
         return $patient;
     }
 
-    /** The clinic lifts a block. No-shows before this moment stop counting. */
+    /**
+     * The clinic lifts a block (or the rules do). What happened before this
+     * moment stops counting, for the ban and for pauses.
+     */
     public function allow(Patient $patient): Patient
     {
         $patient->forceFill([
@@ -145,14 +208,94 @@ class OnlineBookingService
         return $patient;
     }
 
-    public function threshold(): int
+    public function banPoints(): int
     {
-        return max(1, (int) config('clinic.self_booking.no_show_block.threshold'));
+        return max(1, (int) config('clinic.self_booking.reliability.ban_points'));
     }
 
-    public function windowDays(): int
+    public function banWindowDays(): int
     {
-        return max(1, (int) config('clinic.self_booking.no_show_block.window_days'));
+        return max(1, (int) config('clinic.self_booking.reliability.ban_window_days'));
+    }
+
+    /**
+     * Her outcomes recorded after the clinic last lifted a block, oldest
+     * first.
+     *
+     * @return Collection<int, Outcome>
+     */
+    private function counted(Patient $patient): Collection
+    {
+        $outcomes = $this->outcomes->for($patient);
+        $allowedAt = $this->wallOf($patient, $patient->online_booking_allowed_at);
+
+        return $allowedAt === null
+            ? $outcomes
+            : $outcomes->filter(fn (Outcome $outcome): bool => $outcome->closedAt->gt($allowedAt))->values();
+    }
+
+    /** @return Collection<int, Outcome> */
+    private function inBanWindow(Patient $patient): Collection
+    {
+        $since = $patient->clinic->currentDay()->subDays($this->banWindowDays())->toDateString();
+
+        return $this->counted($patient)
+            ->filter(fn (Outcome $outcome): bool => $outcome->booking->visit_date->toDateString() >= $since)
+            ->values();
+    }
+
+    /**
+     * The end of the pause earned by the latest run of early cancels: the
+     * last of `count` inside `days` days, plus the pause.
+     *
+     * @param  Collection<int, Outcome>  $counted
+     */
+    private function repeatEarlyCancelEnd(Collection $counted, int $hours): ?Carbon
+    {
+        $rule = config('clinic.self_booking.reliability.repeat_early_cancel');
+        $count = max(1, (int) $rule['count']);
+
+        $early = $counted
+            ->filter(fn (Outcome $outcome): bool => $outcome->outcome === BookingOutcome::EARLY_CANCEL)
+            ->sortBy(fn (Outcome $outcome) => $outcome->at->getTimestamp())
+            ->values();
+
+        $end = null;
+
+        for ($i = $count - 1; $i < $early->count(); $i++) {
+            $first = $early[$i - $count + 1]->at;
+            $last = $early[$i]->at;
+
+            if ($first->diffInDays($last, true) <= (int) $rule['days']) {
+                $end = $last->copy()->addHours($hours);
+            }
+        }
+
+        return $end;
+    }
+
+    /**
+     * A ban the rules set lifts once her last visits since it, `lift_after_attended`
+     * of them, all came and were all booked by the clinic.
+     */
+    private function earnedLift(Patient $patient): bool
+    {
+        $needed = max(1, (int) config('clinic.self_booking.reliability.lift_after_attended'));
+        $blockedAt = $this->wallOf($patient, $patient->online_booking_blocked_at);
+
+        $since = $this->outcomes->for($patient)
+            ->filter(fn (Outcome $outcome): bool => $outcome->closedAt->gt($blockedAt))
+            ->sortBy(fn (Outcome $outcome) => $outcome->at->getTimestamp())
+            ->values();
+
+        if ($since->count() < $needed) {
+            return false;
+        }
+
+        return $since->slice(-$needed)->every(
+            fn (Outcome $outcome): bool => $outcome->outcome === BookingOutcome::ATTENDED
+                && $outcome->booking->source === BookingSource::CLINIC,
+        );
     }
 
     private function stamp(Patient $patient, OnlineBookingBlockReason $reason): void
@@ -165,10 +308,21 @@ class OnlineBookingService
 
     /**
      * The clinic's wall clock, the way booking stamps (`cancelled_at`) are
-     * stored — so "marked after the lift" compares like with like.
+     * stored — so "recorded after the lift" compares like with like.
      */
     private function now(Patient $patient): Carbon
     {
-        return Carbon::now($patient->clinic?->timezone ?? config('app.timezone'));
+        return Carbon::now($this->timezone($patient));
+    }
+
+    /** A stamp stored on the patient, read back as clinic time. */
+    private function wallOf(Patient $patient, ?Carbon $stored): ?Carbon
+    {
+        return $stored === null ? null : Carbon::parse($stored->format('Y-m-d H:i:s'), $this->timezone($patient));
+    }
+
+    private function timezone(Patient $patient): string
+    {
+        return $patient->clinic?->timezone ?? config('app.timezone');
     }
 }

@@ -30,7 +30,7 @@ class SystemSettingsPageTest extends TestCase
 
         config([
             'clinic.self_booking.otp.resend_cooldown' => 60,
-            'clinic.self_booking.no_show_block.threshold' => 2,
+            'clinic.self_booking.reliability.ban_points' => 2,
             'clinic.reports.send_at' => '09:00',
             'clinic.site.email' => null,
         ]);
@@ -41,7 +41,7 @@ class SystemSettingsPageTest extends TestCase
         Livewire::test(SystemSettingsPage::class)
             ->assertSchemaStateSet([
                 'self_booking.otp.resend_cooldown' => 60,
-                'self_booking.no_show_block.threshold' => 2,
+                'self_booking.reliability.ban_points' => 2,
                 'reports.send_at' => '09:00',
             ]);
     }
@@ -51,17 +51,17 @@ class SystemSettingsPageTest extends TestCase
     {
         Livewire::test(SystemSettingsPage::class)
             ->fillForm([
-                'self_booking.no_show_block.threshold' => 3,
+                'self_booking.reliability.ban_points' => 3,
                 'reports.send_at' => '07:30',
             ])
             ->call('save')
             ->assertHasNoFormErrors();
 
         $this->assertEqualsCanonicalizing(
-            ['self_booking.no_show_block.threshold', 'reports.send_at'],
+            ['self_booking.reliability.ban_points', 'reports.send_at'],
             SystemSetting::pluck('key')->all(),
         );
-        $this->assertSame(3, config('clinic.self_booking.no_show_block.threshold'));
+        $this->assertSame(3, config('clinic.self_booking.reliability.ban_points'));
         $this->assertSame('07:30', config('clinic.reports.send_at'));
         $this->assertSame($this->admin->id, SystemSetting::find('reports.send_at')->updated_by);
     }
@@ -69,9 +69,9 @@ class SystemSettingsPageTest extends TestCase
     public function test_out_of_range_numbers_are_refused(): void
     {
         Livewire::test(SystemSettingsPage::class)
-            ->fillForm(['self_booking.no_show_block.threshold' => 0])
+            ->fillForm(['self_booking.reliability.ban_points' => 0])
             ->call('save')
-            ->assertHasFormErrors(['self_booking.no_show_block.threshold']);
+            ->assertHasFormErrors(['self_booking.reliability.ban_points']);
 
         Livewire::test(SystemSettingsPage::class)
             ->fillForm(['self_booking.otp.max_per_phone_hour' => 500])
