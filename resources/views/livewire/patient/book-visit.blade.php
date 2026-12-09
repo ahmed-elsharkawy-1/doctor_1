@@ -766,8 +766,9 @@
                 {{-- On a full day the action is in the page — joining the
                      list — and a greyed-out confirm would only compete with it. --}}
                 @if ($waitingOffer === null)
-                    <button type="button" class="btn btn-primary" wire:click="confirm" wire:loading.attr="disabled" wire:target="confirm" @disabled($startTime === null)>
-                        <span class="btn-spin" wire:loading wire:target="confirm" aria-hidden="true"></span>
+                    {{-- Opens the popup; the booking is written from its button. --}}
+                    <button type="button" class="btn btn-primary" wire:click="openConfirm" wire:loading.attr="disabled" wire:target="openConfirm" @disabled($startTime === null)>
+                        <span class="btn-spin" wire:loading wire:target="openConfirm" aria-hidden="true"></span>
                         {{ __('booking.self_booking.confirm') }}
                     </button>
                 @endif
@@ -838,6 +839,41 @@
                 </button>
                 <button type="button" class="btn btn-outline" wire:click="closeWaitingSheet">
                     {{ __('waiting_list.patient.back') }}
+                </button>
+            </div>
+        </div>
+    @endif
+
+    {{-- The last word before booking. Which version is the server's call
+         (BookingConfirmVersion): reminder_ahead while the visit-day WhatsApp
+         is still to come, confirms_now when it is not. Wording only — both
+         book the same way. «رجوع», Escape and a tap outside only close it;
+         nothing is cancelled. --}}
+    @php($popup = \App\Enums\BookingConfirmVersion::tryFrom((string) $confirmVersion))
+    @if ($stage === 'appointment' && $popup !== null && $startTime !== null)
+        <div class="sheet-backdrop" wire:click="closeConfirm"></div>
+        <div class="sheet confirm-sheet" role="alertdialog" aria-modal="true"
+             aria-labelledby="confirm-title" aria-describedby="confirm-body"
+             tabindex="-1" data-version="{{ $popup->value }}"
+             wire:key="confirm-popup-{{ $popup->value }}"
+             x-data x-init="$nextTick(() => $el.focus())"
+             x-on:keydown.escape.window="$wire.closeConfirm()">
+            <span class="confirm-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+            </span>
+            <h2 class="sheet-title" id="confirm-title">{{ __('booking.self_booking.confirm_popup.'.$popup->value.'.title') }}</h2>
+            <p class="confirm-body" id="confirm-body">{{ __('booking.self_booking.confirm_popup.'.$popup->value.'.body') }}</p>
+            <div class="hold">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                <span>{{ __('booking.self_booking.confirm_popup.note') }}</span>
+            </div>
+            <div class="sheet-actions">
+                <button type="button" class="btn btn-primary" wire:click="confirm" wire:loading.attr="disabled" wire:target="confirm">
+                    <span class="btn-spin" wire:loading wire:target="confirm" aria-hidden="true"></span>
+                    {{ __('booking.self_booking.confirm_popup.'.$popup->value.'.confirm') }}
+                </button>
+                <button type="button" class="btn btn-outline" wire:click="closeConfirm" wire:loading.attr="disabled" wire:target="confirm">
+                    {{ __('booking.self_booking.confirm_popup.back') }}
                 </button>
             </div>
         </div>
