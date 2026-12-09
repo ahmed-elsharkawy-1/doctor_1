@@ -73,6 +73,8 @@ class PatientProfile extends ClinicComponent
             // Files on other numbers that may be her, and those the clinic
             // already said are her (booking reliability).
             'matches' => $matches = app(PatientLinks::class)->possibleMatches($patient),
+            // Those raised by the browser rather than the name say so.
+            'deviceMatchIds' => collect(app(PatientLinks::class)->deviceMatchesFor($this->clinic(), collect([$patient]))[$patient->id] ?? [])->pluck('id')->all(),
             'matchRecords' => app(PatientClassifier::class)->forPatients($this->clinic(), $matches->pluck('id')),
             'linkedFiles' => app(PatientLinks::class)->linked($patient),
             'canLink' => auth()->user()?->hasAbility('bookings.manage') ?? false,

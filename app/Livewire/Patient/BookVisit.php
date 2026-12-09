@@ -14,6 +14,7 @@ use App\Rules\FullName;
 use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Booking\SlotAvailabilityService;
 use App\Services\V1\Booking\SlotGroup;
+use App\Support\BookingDevice;
 use App\Support\HeldSlotSession;
 use App\Support\PhoneNumber;
 use Closure;
@@ -133,6 +134,10 @@ class BookVisit extends Component
     public function mount(string $slug): void
     {
         $this->slug = $slug;
+
+        // Which browser this is, for "same browser, another number" (booking
+        // reliability). A cookie of our own, not a fingerprint.
+        app(BookingDevice::class)->ensure();
 
         $clinic = $this->clinic();
         $this->bookingBranch();

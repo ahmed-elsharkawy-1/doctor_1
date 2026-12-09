@@ -147,6 +147,9 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | Profile edit to a number another patient has (3b) | Still refused (`DUPLICATE_PHONE`) | Moving a file onto a shared phone is rare and easy to get wrong; booking someone new there is the supported path |
 | Secretary booking another name on a known number (3b) | Must pick a patient on the number or tick «شخص جديد على نفس الرقم»; the API without `new_patient` keeps booking the matching or newest patient | Web never guesses; older apps keep working |
 | Abuse guard (3b) | A new name on a number whose other patient is banned or not committed goes to «high» on the calls screen with a note | Not refused: usually a real child |
+| Name match in Phase 4 (4.1) | Kept at the full three-part name from 3a, not the plan's first two names | The 3a decision; 3a already raises every same-name file on another number, so 4.1 needed nothing more |
+| Device signal (4.2) | Random first-party cookie on the booking page, stored on the booking as a keyed hash; raised only when one of the two files is banned or not committed, and never between files on the same number | Same browser on another number is ordinary for a family; the abuse case is a risky file coming back on a new number |
+| Privacy policy | Names the booking-page cookie | It lists what is collected |
 | Legacy API fields | `counted_no_shows`, `threshold`, `window_days` kept; `points`, `points_threshold`, `paused_until` added | Older app builds keep working |
 
 ## Not yet specified
@@ -165,5 +168,5 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | 2 Classification + call list | built, tests green; PR stacked on Phase 1 |
 | 3a Linking files (one patient, several numbers) | built, tests green; PR stacked on Phase 2 |
 | 3b Several patients on one phone | built, tests green; PR stacked on Phase 3a |
-| 4 Detection | not started |
+| 4 Detection | built, tests green; PR stacked on Phase 3b. Gate (under 1 in 3 flags dismissed) measured after rollout |
 | 5 Smart overbooking | not started |

@@ -63,10 +63,33 @@ final class OnlineBookingStatusResult extends ServiceResult
                 'average_delay_minutes' => $record->averageDelay,
                 // Her other files the clinic linked: the record above reads them all.
                 'linked_patients' => $this->files($links->linked($this->patient)),
-                // Same full name on another number, not yet decided (web app only, for now).
-                'possible_matches' => $this->files($links->possibleMatches($this->patient)),
+                // Same full name, or same browser with a risky file, on another
+                // number; not yet decided (web app only, for now).
+                'possible_matches' => $this->matches($links),
             ],
         ];
+    }
+
+    /**
+     * Each possible match with why it was raised: `name`, `device` or both.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function matches(PatientLinks $links): array
+    {
+        $byDevice = collect($links->deviceMatchesFor($this->patient->clinic, collect([$this->patient]))[$this->patient->id] ?? [])
+            ->pluck('id')
+            ->all();
+
+        return collect($links->possibleMatches($this->patient))->map(function (Patient $file) use ($byDevice): array {
+            $sameName = $file->name_key !== null && $file->name_key === $this->patient->name_key;
+            $sameDevice = in_array($file->id, $byDevice, true);
+
+            return [
+                ...$this->files([$file])[0],
+                'reasons' => array_values(array_filter([$sameName ? 'name' : null, $sameDevice ? 'device' : null])),
+            ];
+        })->values()->all();
     }
 
     /**

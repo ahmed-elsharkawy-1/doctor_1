@@ -48,6 +48,7 @@ class Booking extends Model
         'patient_location',
         'source',
         'referral',
+        'device_key',
         'arrived_at',
         'called_in_at',
         'completed_at',
@@ -67,6 +68,8 @@ class Booking extends Model
      */
     protected $hidden = [
         'tracking_token',
+        // Which browser booked: for the clinic's own matching, never sent out.
+        'device_key',
     ];
 
     protected static function booted(): void

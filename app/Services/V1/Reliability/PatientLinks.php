@@ -2,6 +2,7 @@
 
 namespace App\Services\V1\Reliability;
 
+use App\Enums\PatientClass;
 use App\Enums\PatientLinkStatus;
 use App\Models\Clinic;
 use App\Models\Patient;
@@ -21,6 +22,12 @@ use Illuminate\Support\Collection;
  * and its messages go to its own number.
  *
  * Links chain: A–B and B–C make A, B and C one person.
+ *
+ * The second signal is the browser (Phase 4): online bookings carry a hash
+ * of a cookie of our own (BookingDevice). The same browser booking under
+ * another number is asked about too, but only when one of the two files is
+ * banned or not committed: a husband booking for his wife from his phone is
+ * ordinary, a banned patient coming back on a new number is the case to catch.
  */
 final class PatientLinks
 {
@@ -92,7 +99,8 @@ final class PatientLinks
     }
 
     /**
-     * Files on another number with the same full name, not yet decided.
+     * Files on another number that may be this patient, not yet decided:
+     * the same full name, or the same browser where one of them is risky.
      *
      * @return Collection<int, Patient>
      */
@@ -109,6 +117,129 @@ final class PatientLinks
      */
     public function possibleMatchesFor(Clinic $clinic, Collection $patients): array
     {
+        $byName = $this->nameMatchesFor($clinic, $patients);
+        $byDevice = $this->deviceMatchesFor($clinic, $patients);
+
+        $matches = [];
+
+        foreach ($patients as $patient) {
+            $found = collect([...($byName[$patient->id] ?? []), ...($byDevice[$patient->id] ?? [])])
+                ->unique('id')
+                ->sortBy('id')
+                ->values()
+                ->all();
+
+            if ($found !== []) {
+                $matches[$patient->id] = $found;
+            }
+        }
+
+        return $matches;
+    }
+
+    /**
+     * Files on another number booked from the same browser, where this file
+     * or that one is banned or not committed. Undecided pairs only.
+     *
+     * @param  Collection<int, Patient>  $patients
+     * @return array<int, list<Patient>> keyed by patient id; only those with a match
+     */
+    public function deviceMatchesFor(Clinic $clinic, Collection $patients): array
+    {
+        $ids = $patients->pluck('id')->filter()->unique()->values();
+
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        $own = $clinic->bookings()
+            ->whereIn('patient_id', $ids)
+            ->whereNotNull('device_key')
+            ->distinct()
+            ->get(['patient_id', 'device_key']);
+
+        if ($own->isEmpty()) {
+            return [];
+        }
+
+        $shared = $clinic->bookings()
+            ->whereIn('device_key', $own->pluck('device_key')->unique()->values())
+            ->whereNotNull('patient_id')
+            ->distinct()
+            ->get(['patient_id', 'device_key']);
+
+        $others = $clinic->patients()->whereIn('id', $shared->pluck('patient_id')->merge($ids)->unique()->values())->get()->keyBy('id');
+        $decided = $this->decidedPairs($clinic, $others->keys());
+        $risky = $this->risky($clinic, $others);
+
+        $matches = [];
+
+        foreach ($patients as $patient) {
+            $devices = $own->where('patient_id', $patient->id)->pluck('device_key');
+
+            $found = $shared->whereIn('device_key', $devices)
+                ->pluck('patient_id')
+                ->unique()
+                ->map(fn (int $id): ?Patient => $others->get($id))
+                ->filter(fn (?Patient $other): bool => $other !== null
+                    && $other->id !== $patient->id
+                    && $other->phone !== $patient->phone
+                    && (isset($risky[$patient->id]) || isset($risky[$other->id]))
+                    && ! isset($decided[$this->pairKey($patient->id, $other->id)]))
+                ->sortBy('id')
+                ->values()
+                ->all();
+
+            if ($found !== []) {
+                $matches[$patient->id] = $found;
+            }
+        }
+
+        return $matches;
+    }
+
+    /**
+     * Banned or not committed, each file on its own record.
+     *
+     * Resolved here rather than injected: the classifier reads outcomes
+     * through this class, so a constructor dependency would go round in a
+     * circle.
+     *
+     * @param  Collection<int, Patient>  $patients
+     * @return array<int, true>
+     */
+    private function risky(Clinic $clinic, Collection $patients): array
+    {
+        $records = app(PatientClassifier::class)->forPatients($clinic, $patients->keys());
+
+        return $patients
+            ->filter(fn (Patient $patient): bool => $patient->online_booking_blocked_at !== null
+                || $records[$patient->id]->class === PatientClass::NOT_COMMITTED)
+            ->mapWithKeys(fn (Patient $patient): array => [$patient->id => true])
+            ->all();
+    }
+
+    /**
+     * @param  Collection<int, int>  $patientIds
+     * @return Collection<string, true>
+     */
+    private function decidedPairs(Clinic $clinic, Collection $patientIds): Collection
+    {
+        return PatientLink::query()
+            ->where('clinic_id', $clinic->id)
+            ->where(fn ($query) => $query->whereIn('patient_id', $patientIds)->orWhereIn('other_patient_id', $patientIds))
+            ->get(['patient_id', 'other_patient_id'])
+            ->mapWithKeys(fn (PatientLink $link): array => [$link->patient_id.'-'.$link->other_patient_id => true]);
+    }
+
+    /**
+     * Files on another number with the same full name, not yet decided.
+     *
+     * @param  Collection<int, Patient>  $patients
+     * @return array<int, list<Patient>>
+     */
+    private function nameMatchesFor(Clinic $clinic, Collection $patients): array
+    {
         $keys = $patients->pluck('name_key')->filter()->unique()->values();
 
         if ($keys->isEmpty()) {
@@ -121,11 +252,7 @@ final class PatientLinks
             ->get()
             ->groupBy('name_key');
 
-        $decided = PatientLink::query()
-            ->where('clinic_id', $clinic->id)
-            ->whereIn('patient_id', $sameName->flatten()->pluck('id'))
-            ->get(['patient_id', 'other_patient_id'])
-            ->mapWithKeys(fn (PatientLink $link): array => [$link->patient_id.'-'.$link->other_patient_id => true]);
+        $decided = $this->decidedPairs($clinic, $sameName->flatten()->pluck('id'));
 
         $matches = [];
 

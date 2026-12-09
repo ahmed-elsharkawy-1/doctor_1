@@ -55,6 +55,11 @@ final class BookingData
          * typo of the name on file, somebody else (a child, a mother).
          */
         public readonly bool $newPatient = false,
+        /**
+         * The browser an online booking came from (BookingDevice::key()).
+         * Set by the public page only, never read from a request body.
+         */
+        public readonly ?string $deviceKey = null,
     ) {}
 
     /**

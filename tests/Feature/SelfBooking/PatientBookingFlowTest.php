@@ -17,6 +17,7 @@ use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Booking\Slot;
 use App\Services\V1\Booking\SlotAvailabilityService;
 use App\Services\V1\Booking\SlotHoldService;
+use App\Support\BookingDevice;
 use App\Support\HeldSlotSession;
 use Database\Seeders\MessageTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -110,6 +111,26 @@ class PatientBookingFlowTest extends TestCase
         $this->assertNull($booking->created_by);
         $this->assertSame(self::E164, $booking->patient->phone);
         $this->assertSame('فاطمة عبد الرحمن', $booking->patient->name);
+    }
+
+    public function test_an_online_booking_records_the_browser(): void
+    {
+        $page = Livewire::withCookie(BookingDevice::COOKIE, str_repeat('b', 40))
+            ->test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->call('start')
+            ->set('name', 'فاطمة عبد الرحمن')
+            ->set('phone', self::PHONE)
+            ->call('sendCode')
+            ->set('code', $this->sender->lastCode())
+            ->call('verifyCode')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $key = Booking::firstOrFail()->device_key;
+
+        $this->assertNotNull($key);
+        $this->assertNotSame(str_repeat('b', 40), $key);
     }
 
     public function test_the_finished_booking_offers_its_tracking_page(): void
