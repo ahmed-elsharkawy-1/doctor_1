@@ -28,6 +28,7 @@ final class CallList
 
     public function __construct(
         private readonly PatientClassifier $classifier,
+        private readonly PatientLinks $links,
     ) {}
 
     /**
@@ -45,8 +46,15 @@ final class CallList
             ->get();
 
         $records = $this->classifier->forPatients($clinic, $bookings->pluck('patient_id'));
+        $matches = $this->links->possibleMatchesFor($clinic, $bookings->pluck('patient')->unique('id'));
+        $blocked = $this->blockedPatients($clinic, $bookings->pluck('patient_id'));
 
-        $rows = $bookings->map(fn (Booking $booking): CallListRow => $this->row($booking, $records[$booking->patient_id]));
+        $rows = $bookings->map(fn (Booking $booking): CallListRow => $this->row(
+            $booking,
+            $records[$booking->patient_id],
+            isset($matches[$booking->patient_id]),
+            isset($blocked[$booking->patient_id]),
+        ));
 
         $sections = array_fill_keys(self::SECTIONS, collect());
 
@@ -65,10 +73,30 @@ final class CallList
         return $sections;
     }
 
-    private function row(Booking $booking, Reliability $record): CallListRow
+    /**
+     * Who is banned from online booking, on her own file or a linked one.
+     *
+     * @param  Collection<int, int>  $patientIds
+     * @return array<int, true>
+     */
+    private function blockedPatients(Clinic $clinic, Collection $patientIds): array
     {
-        $blocked = $booking->patient->online_booking_blocked_at !== null;
+        $groups = $this->links->groupsFor($clinic->id, $patientIds);
 
+        $banned = array_flip($clinic->patients()
+            ->whereIn('id', collect($groups)->flatten()->unique()->values())
+            ->whereNotNull('online_booking_blocked_at')
+            ->pluck('id')
+            ->all());
+
+        return collect($groups)
+            ->filter(fn (array $group): bool => array_intersect_key(array_flip($group), $banned) !== [])
+            ->map(fn (): bool => true)
+            ->all();
+    }
+
+    private function row(Booking $booking, Reliability $record, bool $possibleMatch, bool $blocked): CallListRow
+    {
         $section = match (true) {
             $blocked, $record->class === PatientClass::NOT_COMMITTED => 'high',
             $record->class === PatientClass::NEW => 'new',
@@ -90,6 +118,11 @@ final class CallList
 
         if ($blocked) {
             $notes[] = 'blocked';
+        }
+
+        // The same full name on another number: the patient page asks.
+        if ($possibleMatch) {
+            $notes[] = 'possible_match';
         }
 
         $action = match ($section) {

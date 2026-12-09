@@ -268,6 +268,12 @@
                                 </div>
                             @endif
 
+                            @if (isset($possibleMatches[$booking->patient_id]))
+                                <div style="margin-top:0.3rem">
+                                    <a class="pill pill-warn" href="{{ route('app.patients.show', $booking->patient_id) }}">{{ __('reliability.match.pill') }}</a>
+                                </div>
+                            @endif
+
                             {{-- Kept off the public booking page. --}}
                             @if ($booking->patient?->online_booking_blocked_at !== null)
                                 <div style="margin-top:0.3rem">

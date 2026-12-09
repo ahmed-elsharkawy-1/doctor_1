@@ -7,6 +7,8 @@ use App\Models\Patient;
 use App\Services\Results\ServiceResult;
 use App\Services\V1\Patients\OnlineBookingService;
 use App\Services\V1\Reliability\PatientClassifier;
+use App\Services\V1\Reliability\PatientLinks;
+use App\Support\PhoneNumber;
 use App\Support\Wire;
 
 /**
@@ -23,15 +25,18 @@ final class OnlineBookingStatusResult extends ServiceResult
 
     public function toArray(): array
     {
-        $reason = $this->patient->online_booking_block_reason;
+        // Her own ban, or one on a file the clinic linked to hers.
+        $blocked = $this->onlineBooking->blockedFile($this->patient);
+        $reason = $blocked?->online_booking_block_reason;
         $pausedUntil = $this->onlineBooking->pausedUntil($this->patient);
         $record = app(PatientClassifier::class)->for($this->patient);
+        $links = app(PatientLinks::class);
 
         return [
-            'allowed' => ! $this->onlineBooking->isBlocked($this->patient),
-            'blocked_at' => $this->patient->online_booking_blocked_at === null
+            'allowed' => $blocked === null,
+            'blocked_at' => $blocked === null
                 ? null
-                : Wire::dateTime($this->patient->online_booking_blocked_at),
+                : Wire::dateTime($blocked->online_booking_blocked_at),
             'reason' => $reason === null ? null : Wire::enum($reason, $reason->label()),
             // What the rules are counting now: inside the window, and after
             // the clinic last lifted a block.
@@ -56,7 +61,25 @@ final class OnlineBookingStatusResult extends ServiceResult
                 'early_cancels' => $record->earlyCancels,
                 'rate' => $record->rate,
                 'average_delay_minutes' => $record->averageDelay,
+                // Her other files the clinic linked: the record above reads them all.
+                'linked_patients' => $this->files($links->linked($this->patient)),
+                // Same full name on another number, not yet decided (web app only, for now).
+                'possible_matches' => $this->files($links->possibleMatches($this->patient)),
             ],
         ];
+    }
+
+    /**
+     * @param  iterable<Patient>  $files
+     * @return list<array<string, mixed>>
+     */
+    private function files(iterable $files): array
+    {
+        return collect($files)->map(fn (Patient $file): array => [
+            'id' => $file->id,
+            'name' => $file->name,
+            'code' => $file->code,
+            'phone' => Wire::phone(PhoneNumber::tryParse($file->phone)),
+        ])->values()->all();
     }
 }
