@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'not_chosen' => 'Choose who on this number is booking first.',
+    'phone_full' => 'This number already has :count people on it, the most allowed. Please call the clinic.',
     'search_done' => 'Search complete',
     'history_loaded' => 'Patient file loaded',
     'lookup_done' => 'Patient lookup complete',

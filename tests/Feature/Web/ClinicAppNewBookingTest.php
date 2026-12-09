@@ -54,6 +54,70 @@ class ClinicAppNewBookingTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_a_typed_number_shows_who_is_already_on_it(): void
+    {
+        $mother = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'منى أحمد علي']);
+
+        $this->page()
+            ->set('phone', '01012225521')
+            ->assertSeeHtml('data-on-phone')
+            ->assertSee($mother->name)
+            ->call('selectPatient', $mother->id)
+            ->assertSet('patientId', $mother->id)
+            ->assertDontSeeHtml('data-on-phone');
+    }
+
+    public function test_another_name_on_a_known_number_must_be_chosen_or_marked_new(): void
+    {
+        Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'منى أحمد علي']);
+
+        $this->page()
+            ->set('patientName', 'يوسف محمد حسن')
+            ->set('phone', '01012225521')
+            ->set('visitTypeId', $this->visitType->id)
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('save')
+            ->assertSet('failed', true)
+            ->assertSet('notice', __('app.booking.on_phone_choose'));
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_someone_new_on_a_known_number_gets_their_own_file(): void
+    {
+        $mother = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'منى أحمد علي']);
+
+        $this->page()
+            ->set('patientName', 'يوسف محمد حسن')
+            ->set('phone', '01012225521')
+            ->set('newPatient', true)
+            ->set('visitTypeId', $this->visitType->id)
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('save')
+            ->assertSet('failed', false);
+
+        $patient = Booking::firstOrFail()->patient;
+
+        $this->assertNotSame($mother->id, $patient->id);
+        $this->assertSame('يوسف محمد حسن', $patient->name);
+        $this->assertSame('+201012225521', $patient->phone);
+    }
+
+    public function test_the_same_name_typed_again_books_the_file_on_record(): void
+    {
+        $mother = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'منى أحمد علي']);
+
+        $this->page()
+            ->set('patientName', 'منى احمد علي')
+            ->set('phone', '01012225521')
+            ->set('visitTypeId', $this->visitType->id)
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('save')
+            ->assertSet('failed', false);
+
+        $this->assertSame($mother->id, Booking::firstOrFail()->patient_id);
+    }
+
     private function page(): Testable
     {
         return Livewire::actingAs($this->owner)->test(NewBooking::class);

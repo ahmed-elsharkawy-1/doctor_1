@@ -295,6 +295,7 @@ class PatientBookingFlowTest extends TestCase
         $patient = Patient::factory()->create([
             'clinic_id' => $this->clinic->id,
             'phone' => self::E164,
+            'name' => 'فاطمة عبد الرحمن',
         ]);
 
         Booking::factory()->forClinic($this->clinic)->cancelled()
@@ -1146,6 +1147,123 @@ class PatientBookingFlowTest extends TestCase
         )]);
 
         $this->app->instance(OtpSender::class, new ZadxOtpSender);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Several patients on one number
+    |--------------------------------------------------------------------------
+    */
+
+    private function onPhone(string $name): Patient
+    {
+        return Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'phone' => self::E164,
+            'name' => $name,
+        ]);
+    }
+
+    public function test_a_name_not_on_the_number_asks_who_is_booking(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->assertViewHas('stage', 'who')
+            ->assertSee(__('booking.self_booking.who_title'))
+            ->assertSee($mother->name)
+            ->assertSee(__('booking.self_booking.who_new', ['name' => 'فاطمة عبد الرحمن']));
+    }
+
+    public function test_picking_the_patient_on_file_books_under_that_file(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->call('choosePatient', $mother->id)
+            ->assertSet('name', $mother->name)
+            ->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $this->assertSame($mother->id, Booking::firstOrFail()->patient_id);
+        $this->assertSame(1, Patient::count());
+    }
+
+    public function test_someone_new_gets_their_own_file_on_the_same_number(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->call('chooseNewPatient')
+            ->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $patient = Booking::firstOrFail()->patient;
+
+        $this->assertNotSame($mother->id, $patient->id);
+        $this->assertSame('فاطمة عبد الرحمن', $patient->name);
+        $this->assertSame(self::E164, $patient->phone);
+    }
+
+    public function test_a_typed_name_already_on_the_number_skips_the_question(): void
+    {
+        $this->onPhone('منى أحمد علي');
+        // Typed with a hamza-less alef and a different spacing.
+        $child = $this->onPhone('فاطمه عبد الرحمن');
+
+        $this->verified()->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $this->assertSame($child->id, Booking::firstOrFail()->patient_id);
+    }
+
+    public function test_a_full_number_offers_no_new_name(): void
+    {
+        config(['clinic.self_booking.reliability.patients_per_phone' => ['default' => 1]]);
+        $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->assertViewHas('stage', 'who')
+            ->assertDontSee(__('booking.self_booking.who_new', ['name' => 'فاطمة عبد الرحمن']))
+            ->assertSee(__('booking.self_booking.who_full'))
+            ->call('chooseNewPatient')
+            ->assertSet('failed', true)
+            ->assertViewHas('stage', 'who');
+    }
+
+    public function test_skipping_the_question_on_a_shared_number_is_refused(): void
+    {
+        $this->onPhone('منى أحمد علي');
+        $this->onPhone('يوسف محمد حسن');
+
+        $this->verified()
+            ->assertViewHas('stage', 'who')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', true);
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_a_patient_from_another_number_cannot_be_chosen(): void
+    {
+        $this->onPhone('منى أحمد علي');
+        $stranger = Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'phone' => '+201099999999',
+            'name' => 'سارة أحمد علي',
+        ]);
+
+        $this->verified()
+            ->call('choosePatient', $stranger->id)
+            ->assertSet('failed', true)
+            ->assertViewHas('stage', 'who');
     }
 
     private function verified(): Testable

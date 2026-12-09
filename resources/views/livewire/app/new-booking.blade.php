@@ -207,6 +207,28 @@
                 </div>
             </div>
 
+            @if ($onPhone->isNotEmpty())
+                <div class="flash flash-warn" data-on-phone style="margin-top:0">
+                    <div>{{ trans_choice('app.booking.on_phone_title', $onPhone->count()) }}</div>
+                    <div class="results" style="margin-top:0.5rem">
+                        @foreach ($onPhone as $patient)
+                            <button type="button" class="result" wire:key="on-phone-{{ $patient->id }}"
+                                    wire:click="selectPatient({{ $patient->id }})">
+                                <span>
+                                    <strong>{{ $patient->name }}</strong>
+                                    <span class="muted"> · {{ $patient->code }}</span>
+                                </span>
+                                <span class="muted">{{ __('app.booking.on_phone_pick') }}</span>
+                            </button>
+                        @endforeach
+                    </div>
+                    <label class="check" style="display:flex;gap:0.5rem;align-items:center;margin-top:0.5rem">
+                        <input type="checkbox" wire:model.live="newPatient">
+                        <span>{{ __('app.booking.on_phone_new') }}</span>
+                    </label>
+                </div>
+            @endif
+
             <div class="field">
                 <label for="age">{{ __('app.booking.age') }}</label>
                 <input id="age" type="number" min="0" max="130" wire:model="age">

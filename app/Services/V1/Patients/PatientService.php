@@ -10,22 +10,118 @@ use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\Patient;
 use App\Models\User;
+use App\Support\NameKey;
+use App\Support\PersonKey;
 use App\Support\PhoneNumber;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 class PatientService
 {
     /**
-     * Patients are matched on normalised phone alone, never on name — a typo
-     * in the name would otherwise create a duplicate record and split the
-     * visit history (SPEC §5.3).
+     * The patient on file at this number: the one whose name matches when
+     * several share it, otherwise the newest. A phone can hold several
+     * patients (a mother and her children), so callers that must pick the
+     * right one use atPhone() and ask.
      */
-    public function findByPhone(Clinic $clinic, PhoneNumber $phone): ?Patient
+    public function findByPhone(Clinic $clinic, PhoneNumber $phone, ?string $name = null): ?Patient
     {
-        return $clinic->patients()->where('phone', $phone->e164)->first();
+        return $this->pick($this->atPhone($clinic, $phone), $name);
+    }
+
+    /**
+     * Every patient on file at this number, oldest first.
+     *
+     * @return Collection<int, Patient>
+     */
+    public function atPhone(Clinic $clinic, PhoneNumber|string $phone): Collection
+    {
+        return $clinic->patients()
+            ->where('phone', $phone instanceof PhoneNumber ? $phone->e164 : $phone)
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * The one of these whose name is this name (normalised, NameKey, or as
+     * typed), else the newest. Null for none.
+     *
+     * Matching a typed name against the files on the phone keeps a typo from
+     * splitting a history (SPEC §5.3): «عزة» and «عزه» are one person.
+     *
+     * @param  Collection<int, Patient>  $patients
+     */
+    public function pick(Collection $patients, ?string $name): ?Patient
+    {
+        return $patients->first(fn (Patient $patient): bool => NameKey::same($patient->name, $name))
+            ?? $patients->sortByDesc('id')->first();
+    }
+
+    /** How many patients one phone may hold at this clinic. */
+    public function perPhoneCap(Clinic $clinic): int
+    {
+        $caps = config('clinic.self_booking.reliability.patients_per_phone');
+
+        return max(1, (int) ($caps[$clinic->specialty?->slug] ?? $caps['default'] ?? 3));
+    }
+
+    /**
+     * A patient the clinic does not know yet, on this number — the first on
+     * it, or one more beside those already there (up to perPhoneCap()).
+     *
+     * A second person on a phone gets their own person key, and the phone's
+     * WhatsApp stop: a «إيقاف» from the number covers everyone on it.
+     */
+    public function createAtPhone(Clinic $clinic, string $name, PhoneNumber $phone, ?int $age = null, bool $whatsappOptIn = true): Patient
+    {
+        // The phone is no longer unique, so nothing in the table stops a
+        // double tap from making the same person twice. One create per number
+        // at a time, and a name already on it is that patient.
+        return Cache::lock($this->phoneLock($clinic, $phone), 10)
+            ->block(5, fn (): Patient => $this->createUnlocked($clinic, $name, $phone, $age, $whatsappOptIn));
+    }
+
+    private function createUnlocked(Clinic $clinic, string $name, PhoneNumber $phone, ?int $age, bool $whatsappOptIn): Patient
+    {
+        $already = $this->atPhone($clinic, $phone);
+        $same = $already->first(fn (Patient $patient): bool => NameKey::same($patient->name, $name));
+
+        if ($same !== null) {
+            return $same;
+        }
+
+        if ($already->count() >= $this->perPhoneCap($clinic)) {
+            throw ApiException::make(
+                ApiErrorCode::PHONE_FULL,
+                __('patient.phone_full', ['count' => $this->perPhoneCap($clinic)]),
+                details: ['phone' => $phone->e164],
+                http: 422,
+            );
+        }
+
+        $stopped = $already->first(fn (Patient $patient): bool => $patient->whatsapp_opted_out_at !== null);
+
+        $patient = $clinic->patients()->make([
+            'name' => trim($name),
+            'phone' => $phone->e164,
+            'age' => $age,
+            'whatsapp_opt_in_at' => $whatsappOptIn && $stopped === null ? now() : null,
+            'whatsapp_opted_out_at' => $stopped?->whatsapp_opted_out_at,
+            'whatsapp_opt_out_source' => $stopped?->whatsapp_opt_out_source,
+        ]);
+
+        // Not fillable, on purpose: set here, or the model falls back to the
+        // phone's own key and the child shares the mother's.
+        if ($already->isNotEmpty()) {
+            $patient->person_key = PersonKey::forShared($phone->e164, NameKey::for($name) ?? trim($name));
+        }
+
+        $patient->save();
+
+        return $patient;
     }
 
     public function findById(Clinic $clinic, int $patientId): Patient
@@ -59,7 +155,9 @@ class PatientService
 
     /**
      * Reuses the existing record when the phone is known, so the ID code and
-     * the visit history stay with the patient.
+     * the visit history stay with the patient: the file whose name matches,
+     * else the newest on the number. `$newPatient` says the caller knows it
+     * is somebody else on the same phone (a child, a mother).
      */
     public function findOrCreate(
         Clinic $clinic,
@@ -68,16 +166,12 @@ class PatientService
         ?int $age = null,
         bool $whatsappOptIn = true,
         bool $updateName = false,
+        bool $newPatient = false,
     ): Patient {
-        $patient = $this->findByPhone($clinic, $phone);
+        $patient = $newPatient ? null : $this->findByPhone($clinic, $phone, $name);
 
         if ($patient === null) {
-            return $clinic->patients()->create([
-                'name' => trim($name),
-                'phone' => $phone->e164,
-                'age' => $age,
-                'whatsapp_opt_in_at' => $whatsappOptIn ? now() : null,
-            ]);
+            return $this->createAtPhone($clinic, $name, $phone, $age, $whatsappOptIn);
         }
 
         // The code never changes, only the display name — and only when the
@@ -89,16 +183,25 @@ class PatientService
             });
         }
 
-        // A patient who predates the consent field, or who declined once and
-        // is now agreeing, would otherwise never be reachable. Consent is only
-        // ever granted here — revoking it is deliberate and belongs elsewhere
-        // (WhatsAppConsentService). A patient who asked to stop stays stopped:
-        // booking again is not asking for messages again.
-        if ($whatsappOptIn && $patient->whatsapp_opt_in_at === null && $patient->whatsapp_opted_out_at === null) {
-            $patient->update(['whatsapp_opt_in_at' => now()]);
+        if ($whatsappOptIn) {
+            $this->grantWhatsAppConsent($patient);
         }
 
         return $patient;
+    }
+
+    /**
+     * A patient who predates the consent field, or who declined once and is
+     * now agreeing, would otherwise never be reachable. Consent is only ever
+     * granted here — revoking it is deliberate and belongs elsewhere
+     * (WhatsAppConsentService). A patient who asked to stop stays stopped:
+     * booking again is not asking for messages again.
+     */
+    public function grantWhatsAppConsent(Patient $patient): void
+    {
+        if ($patient->whatsapp_opt_in_at === null && $patient->whatsapp_opted_out_at === null) {
+            $patient->update(['whatsapp_opt_in_at' => now()]);
+        }
     }
 
     /**
@@ -113,29 +216,46 @@ class PatientService
     {
         $phone = $this->parsePhone($clinic, $phoneInput);
 
-        $owner = $this->findByPhone($clinic, $phone);
+        // The same lock a new patient on this number takes, so a booking
+        // cannot slip somebody onto it between the check and the save.
+        return Cache::lock($this->phoneLock($clinic, $phone), 10)
+            ->block(5, function () use ($clinic, $patient, $name, $phone, $by): Patient {
+                // Moving a file onto a number somebody else is on is refused:
+                // a second person on a phone comes from a booking, where she
+                // is asked which of them she is.
+                $owner = $this->atPhone($clinic, $phone)->first(fn (Patient $other): bool => $other->id !== $patient->id);
 
-        if ($owner !== null && $owner->id !== $patient->id) {
-            throw $this->phoneTaken($owner);
-        }
+                if ($owner !== null) {
+                    throw $this->phoneTaken($owner);
+                }
 
-        try {
-            DB::transaction(function () use ($patient, $name, $phone, $by): void {
-                $this->recordChange($patient, trim($name), $phone->e164, PatientDetailChangeSource::PATIENT_PAGE, $by);
-                $patient->update([
-                    'name' => trim($name),
-                    'phone' => $phone->e164,
-                ]);
+                try {
+                    DB::transaction(function () use ($clinic, $patient, $name, $phone, $by): void {
+                        $this->recordChange($patient, trim($name), $phone->e164, PatientDetailChangeSource::PATIENT_PAGE, $by);
+                        $patient->update([
+                            'name' => trim($name),
+                            'phone' => $phone->e164,
+                        ]);
+
+                        // Anyone else on it now got there without the lock
+                        // (an import, a console fix): refuse and roll back.
+                        if ($this->atPhone($clinic, $phone)->contains(fn (Patient $other): bool => $other->id !== $patient->id)) {
+                            throw $this->phoneTaken(null);
+                        }
+                    });
+                } catch (ApiException $e) {
+                    $patient->refresh();
+
+                    throw $e;
+                }
+
+                return $patient;
             });
-        } catch (UniqueConstraintViolationException) {
-            // Taken between the check and the save — another edit, or a
-            // booking that created a patient with this number.
-            $patient->refresh();
+    }
 
-            throw $this->phoneTaken($this->findByPhone($clinic, $phone));
-        }
-
-        return $patient;
+    private function phoneLock(Clinic $clinic, PhoneNumber $phone): string
+    {
+        return "patients:phone:{$clinic->id}:{$phone->e164}";
     }
 
     /**

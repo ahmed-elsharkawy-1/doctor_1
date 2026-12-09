@@ -2947,6 +2947,22 @@ components:
             online_booking_blocked:
               type: boolean
               description: Blocked from the public booking page — show a badge.
+        patients:
+          type: array
+          description: |
+            Everyone on the number, oldest first; empty when not found. Several
+            people (a mother and her children) can share one phone, each with
+            their own file. `patient` is the one matching the typed name, or
+            else the newest.
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              code: { type: string }
+              name: { type: string }
+        phone_full:
+          type: boolean
+          description: The number holds as many patients as the clinic allows; booking someone new on it is refused with `PHONE_FULL`.
         is_returning: { type: boolean }
         name_conflict:
           type: boolean
@@ -2999,6 +3015,15 @@ components:
         whatsapp_opt_in:
           type: boolean
           description: Defaults true for new patients; no WhatsApp message is sent without consent.
+        new_patient:
+          type: boolean
+          default: false
+          description: |
+            Book somebody not yet on file on a number that already has
+            patients (a child on the mother's phone): a new file under
+            `patient_name`. Without it a known number books the patient whose
+            name matches, or else the newest one. `PHONE_FULL` (422) when the
+            number already holds as many patients as the clinic allows.
         visit_type_id: { type: integer, example: 1 }
         date: { type: string, format: date, example: "2026-08-08" }
         booking_kind:

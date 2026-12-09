@@ -50,6 +50,11 @@ final class BookingData
          * instead of the usual confirmation.
          */
         public readonly ?int $waitingListEntryId = null,
+        /**
+         * A new patient on a phone that already has one or more: not a
+         * typo of the name on file, somebody else (a child, a mother).
+         */
+        public readonly bool $newPatient = false,
     ) {}
 
     /**
@@ -80,6 +85,7 @@ final class BookingData
                 : null,
             notes: isset($validated['notes']) ? trim((string) $validated['notes']) : null,
             updatePatientName: (bool) ($validated['update_patient_name'] ?? false),
+            newPatient: (bool) ($validated['new_patient'] ?? false),
             rebookingForBookingId: isset($validated['rebooking_for_booking_id'])
                 ? (int) $validated['rebooking_for_booking_id']
                 : null,

@@ -293,6 +293,14 @@ return [
         // للتغيير من الإعدادات، فلا يصلح تثبيت صيغة واحدة.
         'minutes_count' => '{1} دقيقة واحدة|{2} دقيقتين|[3,10] :count دقائق|[11,*] :count دقيقة',
 
+        // Several patients on one number: who this booking is for.
+        'who_title' => 'لمن هذا الحجز؟',
+        'who_lead' => 'الاسم الذي كتبته غير مسجل على هذا الرقم. اختر صاحب الكشف، أو احجز لشخص جديد.',
+        'who_on_file' => 'له ملف في العيادة',
+        'who_new' => 'شخص آخر: :name',
+        'who_new_hint' => 'ملف جديد على نفس الرقم',
+        'who_full' => 'وصل هذا الرقم إلى الحد الأقصى من الأسماء. إن كان الكشف لشخص آخر فتواصل مع العيادة.',
+        'who_change_number' => 'رقم آخر',
         // لديه موعد قائم بالفعل.
         'upcoming_title' => 'لديك موعد قائم بالفعل',
         // A patient blocked from booking here — too many no-shows, or the

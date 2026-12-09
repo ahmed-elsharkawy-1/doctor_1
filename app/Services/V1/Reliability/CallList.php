@@ -7,6 +7,7 @@ use App\Enums\PatientClass;
 use App\Models\Booking;
 use App\Models\Branch;
 use App\Models\Clinic;
+use App\Models\Patient;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -48,12 +49,15 @@ final class CallList
         $records = $this->classifier->forPatients($clinic, $bookings->pluck('patient_id'));
         $matches = $this->links->possibleMatchesFor($clinic, $bookings->pluck('patient')->unique('id'));
         $blocked = $this->blockedPatients($clinic, $bookings->pluck('patient_id'));
+        $riskyPhone = $this->onRiskyPhone($clinic, $bookings->pluck('patient')->unique('id')
+            ->filter(fn (Patient $patient): bool => $records[$patient->id]->class === PatientClass::NEW));
 
         $rows = $bookings->map(fn (Booking $booking): CallListRow => $this->row(
             $booking,
             $records[$booking->patient_id],
             isset($matches[$booking->patient_id]),
             isset($blocked[$booking->patient_id]),
+            isset($riskyPhone[$booking->patient_id]),
         ));
 
         $sections = array_fill_keys(self::SECTIONS, collect());
@@ -95,10 +99,41 @@ final class CallList
             ->all();
     }
 
-    private function row(Booking $booking, Reliability $record, bool $possibleMatch, bool $blocked): CallListRow
+    /**
+     * New names on a number whose other patient is banned or not committed:
+     * the way round a ban is to book under a child's name. Not refused (it is
+     * usually a real child), but called.
+     *
+     * @param  Collection<int, Patient>  $newPatients
+     * @return array<int, true>
+     */
+    private function onRiskyPhone(Clinic $clinic, Collection $newPatients): array
+    {
+        if ($newPatients->isEmpty()) {
+            return [];
+        }
+
+        $others = $clinic->patients()
+            ->whereIn('phone', $newPatients->pluck('phone')->unique()->values())
+            ->get(['id', 'phone', 'online_booking_blocked_at']);
+
+        $records = $this->classifier->forPatients($clinic, $others->pluck('id'));
+
+        $risky = $others->filter(fn (Patient $other): bool => $other->online_booking_blocked_at !== null
+            || $records[$other->id]->class === PatientClass::NOT_COMMITTED);
+
+        return $newPatients
+            ->filter(fn (Patient $patient): bool => $risky->contains(
+                fn (Patient $other): bool => $other->phone === $patient->phone && $other->id !== $patient->id,
+            ))
+            ->mapWithKeys(fn (Patient $patient): array => [$patient->id => true])
+            ->all();
+    }
+
+    private function row(Booking $booking, Reliability $record, bool $possibleMatch, bool $blocked, bool $riskyPhone): CallListRow
     {
         $section = match (true) {
-            $blocked, $record->class === PatientClass::NOT_COMMITTED => 'high',
+            $blocked, $riskyPhone, $record->class === PatientClass::NOT_COMMITTED => 'high',
             $record->class === PatientClass::NEW => 'new',
             $record->hasFailures() => 'watch',
             default => 'committed',
@@ -118,6 +153,10 @@ final class CallList
 
         if ($blocked) {
             $notes[] = 'blocked';
+        }
+
+        if ($riskyPhone) {
+            $notes[] = 'shared_phone_risky';
         }
 
         // The same full name on another number: the patient page asks.

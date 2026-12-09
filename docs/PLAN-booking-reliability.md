@@ -141,6 +141,12 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | Mobile lookup with several patients on a phone (3b) | Keep `patient`, add `patients` | Decided 2026-12-09 |
 | Person key | Stays with the patient file | Decided 2026-12-09 |
 | WhatsApp opt-out on a shared phone (3b) | Applies to the whole phone | Decided 2026-12-09 |
+| Who is booking on a shared phone (3b) | Public page asks «لمن هذا الحجز؟» when the typed name is not on the number; a matching name is picked without asking; the choice is kept with the OTP proof on the server | A tampered request on a shared number is refused with `PATIENT_NOT_CHOSEN` |
+| Names per phone (3b) | 3, 6 at a children's clinic (`patients_per_phone`); `PHONE_FULL` past that | Stops one phone collecting names to get round a ban |
+| Person key of a second person on a phone (3b) | From the number and the normalised name (`PersonKey::forShared`); the first patient keeps the phone's key | A mother and child share a number, not a key |
+| Profile edit to a number another patient has (3b) | Still refused (`DUPLICATE_PHONE`) | Moving a file onto a shared phone is rare and easy to get wrong; booking someone new there is the supported path |
+| Secretary booking another name on a known number (3b) | Must pick a patient on the number or tick «شخص جديد على نفس الرقم»; the API without `new_patient` keeps booking the matching or newest patient | Web never guesses; older apps keep working |
+| Abuse guard (3b) | A new name on a number whose other patient is banned or not committed goes to «high» on the calls screen with a note | Not refused: usually a real child |
 | Legacy API fields | `counted_no_shows`, `threshold`, `window_days` kept; `points`, `points_threshold`, `paused_until` added | Older app builds keep working |
 
 ## Not yet specified
@@ -158,6 +164,6 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | 1 Rule changes | built, tests green; waiting for review and for the clinic switch |
 | 2 Classification + call list | built, tests green; PR stacked on Phase 1 |
 | 3a Linking files (one patient, several numbers) | built, tests green; PR stacked on Phase 2 |
-| 3b Several patients on one phone | not started |
+| 3b Several patients on one phone | built, tests green; PR stacked on Phase 3a |
 | 4 Detection | not started |
 | 5 Smart overbooking | not started |

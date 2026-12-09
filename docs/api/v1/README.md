@@ -536,6 +536,11 @@ so it can be called again as the form fills in.
   "found": true,
   "phone": { "value": "+201012225521", "display": "01012225521" },
   "patient": { "id": 12, "code": "SAAH5521", "name": "سارة أحمد", "visits_count": 3 },
+  "patients": [
+    { "id": 12, "code": "SAAH5521", "name": "سارة أحمد" },
+    { "id": 40, "code": "YOMO5521", "name": "يوسف محمد حسن" }
+  ],
+  "phone_full": false,
   "is_returning": true,
   "name_conflict": false,
   "visit_type_mismatch": true,
@@ -564,9 +569,20 @@ These flags drive the UI:
 | `visit_type_mismatch` | A returning patient is being booked under the "new concern" type | The inline warning with "تصحيح" / "تأكيد" |
 | `upcoming_booking` (not null) | The patient already has a visit still to come (`booked`, not yet begun), often booked on the website before phoning | A warning naming its day, time and source. **Do not block**: the secretary decides whether to book another |
 
-Patients are matched on the **normalised phone only**, never on name — `01012225521`,
-`+201012225521` and `00201012225521` are the same person. A patient belongs to
-one clinic; another clinic's patient is never returned.
+Phones are normalised — `01012225521`, `+201012225521` and `00201012225521`
+are the same number. A patient belongs to one clinic; another clinic's patient
+is never returned.
+
+**Several patients on one number.** A mother books for herself and her
+children from one phone, each with their own file. `patients` lists everyone
+on the number, oldest first (empty when `found` is false). `patient` is the
+one whose name matches the typed `name` (spelling normalised: «عزة» = «عزه»),
+or else the newest file on the number — kept for apps that read only
+`patient`. When the typed name is none of `patients`, show the list and let
+the secretary pick one, or book someone new on the same number with
+`new_patient: true` on `POST /bookings`. `phone_full` is true when the number
+already holds as many patients as the clinic allows (3; 6 at a children's
+clinic): a new one is then refused with `PHONE_FULL` (422).
 
 `INVALID_PHONE_NUMBER` (422) when the number cannot be parsed.
 
@@ -601,7 +617,10 @@ Emergency queue booking, matching the "هل هذا حجز طارىء؟" screen:
 ```
 
 - The patient is created if the phone is new, and reused if it is known — the
-  ID code is generated once and never changes.
+  ID code is generated once and never changes. On a number with several
+  patients, the one whose name matches `patient_name` is booked, or else the
+  newest. `new_patient: true` books somebody new on a known number instead
+  (see `POST /patients/lookup`); `PHONE_FULL` (422) when the number is full.
 - `update_patient_name: true` replaces the stored name. Without it a differing
   name is ignored, so a typo cannot quietly rewrite the record.
 - `booking_kind` defaults to `normal`. Normal bookings require `start_time`.
@@ -1174,6 +1193,8 @@ listing the valid values.
 | `BOOKING_NOT_EDITABLE` | 400 |
 | `INVALID_PHONE_NUMBER` | 422 |
 | `DUPLICATE_PHONE` | 422 |
+| `PHONE_FULL` | 422 |
+| `PATIENT_NOT_CHOSEN` | 409 |
 | `INVALID_STATUS_TRANSITION` | 409 |
 | `BOOKING_NOT_CANCELLABLE` | 400 |
 | `BOOKING_NOT_CONFIRMABLE` | 409 |

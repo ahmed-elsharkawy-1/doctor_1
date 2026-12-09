@@ -55,6 +55,7 @@ return [
         'check_visit_type' => 'Booked a follow-up with no visit before — check it is not a first visit',
         'message_failed' => 'The reminder message failed',
         'blocked' => 'Blocked from online booking',
+        'shared_phone_risky' => 'A new name on a number whose other patient is banned or not committed — call and confirm who is coming',
         'possible_match' => 'The same name on another number — check the patient page',
     ],
 

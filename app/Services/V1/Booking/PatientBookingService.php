@@ -23,6 +23,7 @@ use App\Services\V1\Patients\PatientService;
 use App\Services\V1\Patients\PhoneVerificationService;
 use App\Services\V1\QrPoster\QrScanService;
 use App\Services\V1\WaitingList\WaitingListService;
+use App\Support\NameKey;
 use App\Support\PhoneNumber;
 use App\Support\VerifiedPhoneSession;
 use Illuminate\Support\Carbon;
@@ -617,19 +618,116 @@ class PatientBookingService
     }
 
     /**
-     * The patient behind the verified number, if the clinic already knows them.
+     * The patient behind the verified number, if the clinic already knows
+     * them: the one chosen on this proof, or the only one on the number.
+     * Null for somebody new, and while several share the number and none
+     * has been chosen (whoChooses() says when to ask).
      */
     public function verifiedPatient(Clinic $clinic): ?Patient
     {
+        $onPhone = $this->patientsOnVerifiedPhone($clinic);
+        $chosen = $this->verified->chosen($clinic);
+
+        return match (true) {
+            $chosen === 'new' => null,
+            is_int($chosen) => $onPhone->firstWhere('id', $chosen),
+            default => $onPhone->count() === 1 ? $onPhone->first() : null,
+        };
+    }
+
+    /**
+     * Everyone on file at the verified number, oldest first. Already E.164:
+     * PhoneVerificationService normalises before it sends, and that is the
+     * string the session holds.
+     *
+     * @return Collection<int, Patient>
+     */
+    public function patientsOnVerifiedPhone(Clinic $clinic): Collection
+    {
         $phone = $this->verifiedPhone($clinic);
 
-        // Already E.164 — PhoneVerificationService normalises before it sends,
-        // and that is the string the session holds. Matching it straight
-        // against the column is what PatientService::findByPhone does anyway,
-        // without a round trip back through the parser.
-        return $phone === null
-            ? null
-            : $clinic->patients()->where('phone', $phone)->first();
+        return $phone === null ? collect() : $this->patients->atPhone($clinic, $phone);
+    }
+
+    /**
+     * Whether the page must ask who is booking. Settles it without asking
+     * when the typed name is one on the number (normalised, so «عزة» finds
+     * «عزه»), or when nobody is on file yet.
+     */
+    public function whoChooses(Clinic $clinic, string $typedName): bool
+    {
+        if ($this->verifiedPhone($clinic) === null || $this->verified->chosen($clinic) !== null) {
+            return false;
+        }
+
+        $onPhone = $this->patientsOnVerifiedPhone($clinic);
+
+        if ($onPhone->isEmpty()) {
+            return false;
+        }
+
+        $named = $onPhone->first(fn (Patient $patient): bool => NameKey::same($patient->name, $typedName));
+
+        if ($named !== null) {
+            $this->verified->choose($clinic, $named->id);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Who on the verified number is booking: one of the patients on it, or
+     * null for somebody new — refused when the number has no room left.
+     * The id is checked against the number, never taken on trust.
+     */
+    public function choosePatient(Clinic $clinic, ?int $patientId): void
+    {
+        $this->assertVerified($clinic);
+        $onPhone = $this->patientsOnVerifiedPhone($clinic);
+
+        if ($patientId === null) {
+            if ($onPhone->count() >= $this->patients->perPhoneCap($clinic)) {
+                throw ApiException::make(
+                    ApiErrorCode::PHONE_FULL,
+                    __('patient.phone_full', ['count' => $this->patients->perPhoneCap($clinic)]),
+                    http: 422,
+                );
+            }
+
+            $this->verified->choose($clinic, 'new');
+
+            return;
+        }
+
+        if ($onPhone->firstWhere('id', $patientId) === null) {
+            throw ApiException::make(ApiErrorCode::PATIENT_NOT_FOUND, __('patient.not_found'), http: 404);
+        }
+
+        $this->verified->choose($clinic, $patientId);
+    }
+
+    /** Whether this number has room for one more patient. */
+    public function phoneHasRoom(Clinic $clinic): bool
+    {
+        return $this->patientsOnVerifiedPhone($clinic)->count() < $this->patients->perPhoneCap($clinic);
+    }
+
+    /**
+     * Who a booking or a waiting-list place is for: the verified patient, or
+     * null for somebody new. A request that skipped the "who is booking"
+     * screen on a shared number is refused rather than guessed.
+     */
+    private function bookingPatient(Clinic $clinic): ?Patient
+    {
+        $patient = $this->verifiedPatient($clinic);
+
+        if ($patient !== null || $this->verified->chosen($clinic) === 'new' || $this->patientsOnVerifiedPhone($clinic)->isEmpty()) {
+            return $patient;
+        }
+
+        throw ApiException::make(ApiErrorCode::PATIENT_NOT_CHOSEN, __('patient.not_chosen'), http: 409);
     }
 
     /**
@@ -786,13 +884,21 @@ class PatientBookingService
             throw new BookingConfirmVersionChanged($version);
         }
 
+        // The verified number and the choice made on it are the identity, not
+        // anything typed on the last screen. A name is only ever used to
+        // create a patient the clinic does not know yet.
+        $patient = $this->bookingPatient($clinic);
+
+        if ($patient !== null) {
+            // They asked us to send them a code and typed it back; that is
+            // consent to be messaged about this visit.
+            $this->patients->grantWhatsAppConsent($patient);
+        }
+
         return $this->bookings->create(
             $clinic,
             new BookingData(
-                patientId: null,
-                // The verified number is the identity, not anything typed on
-                // the last screen. A name is only ever used to create a patient
-                // the clinic does not know yet.
+                patientId: $patient?->id,
                 patientName: trim($name),
                 phone: $phone,
                 age: null,
@@ -806,6 +912,7 @@ class PatientBookingService
                 holdToken: $holdToken,
                 // Read from this browser's session, never from the page.
                 referral: $this->qrScans->referralFor($clinic),
+                newPatient: $patient === null,
             ),
             // No account behind a public page.
             actor: null,
@@ -910,13 +1017,11 @@ class PatientBookingService
             );
         }
 
-        // As in confirm(): the verified number is the identity, and a name
-        // only ever creates a patient the clinic does not know yet.
-        $patient = $this->patients->findOrCreate(
-            $clinic,
-            trim($name),
-            $this->patients->parsePhone($clinic, $phone),
-        );
+        // As in confirm(): the verified number and the choice made on it are
+        // the identity, and a name only ever creates a patient the clinic
+        // does not know yet.
+        $patient = $this->bookingPatient($clinic)
+            ?? $this->patients->createAtPhone($clinic, trim($name), $this->patients->parsePhone($clinic, $phone));
 
         return $this->waitingList->join($clinic, $patient, $visitType, $date, BookingSource::PATIENT_WEB, branch: $branch);
     }

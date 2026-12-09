@@ -559,6 +559,14 @@ return [
             // On the call list, a patient who on average arrives this many
             // minutes after her time is reminded to come on time.
             'late_arrival_minutes' => 40,
+
+            // How many patients one phone may hold at a clinic, by the
+            // clinic's specialty slug: a husband books for his wife and
+            // mother, a mother for her children.
+            'patients_per_phone' => [
+                'default' => 3,
+                'pediatrics' => 6,
+            ],
         ],
 
         /*
