@@ -6,6 +6,7 @@ use App\Enums\BookingOutcome;
 use App\Models\Patient;
 use App\Services\Results\ServiceResult;
 use App\Services\V1\Patients\OnlineBookingService;
+use App\Services\V1\Reliability\PatientClassifier;
 use App\Support\Wire;
 
 /**
@@ -24,6 +25,7 @@ final class OnlineBookingStatusResult extends ServiceResult
     {
         $reason = $this->patient->online_booking_block_reason;
         $pausedUntil = $this->onlineBooking->pausedUntil($this->patient);
+        $record = app(PatientClassifier::class)->for($this->patient);
 
         return [
             'allowed' => ! $this->onlineBooking->isBlocked($this->patient),
@@ -44,6 +46,17 @@ final class OnlineBookingStatusResult extends ServiceResult
             // Whether no-shows block automatically at this clinic. A block set
             // by hand applies either way.
             'rule_enabled' => (bool) $this->patient->clinic->no_show_block_enabled,
+            // Her class, from her last counted bookings, whatever the switch.
+            'reliability' => [
+                'class' => Wire::enum($record->class, $record->class->label()),
+                'summary' => $record->summary(),
+                'attended' => $record->attended,
+                'no_shows' => $record->noShows,
+                'late_cancels' => $record->lateCancels,
+                'early_cancels' => $record->earlyCancels,
+                'rate' => $record->rate,
+                'average_delay_minutes' => $record->averageDelay,
+            ],
         ];
     }
 }

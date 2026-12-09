@@ -15,6 +15,7 @@ use App\Services\V1\Queue\BookingStatusService;
 use App\Services\V1\Queue\QueuePosition;
 use App\Services\V1\Queue\QueueSearchService;
 use App\Services\V1\Queue\QueueService;
+use App\Services\V1\Reliability\PatientClassifier;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\On;
@@ -68,6 +69,8 @@ class Queue extends ClinicComponent
                 $booking->id => $queue->availableActions($booking),
             ])->all(),
             'counts' => $this->counts($bookings),
+            // Each patient's class, read for the whole day in one query.
+            'reliability' => app(PatientClassifier::class)->forPatients($this->clinic(), $bookings->pluck('patient_id')),
             'cancelReasons' => $queue->selectableCancelReasons(),
             'isToday' => $this->isToday(),
             'matches' => $this->matches(),

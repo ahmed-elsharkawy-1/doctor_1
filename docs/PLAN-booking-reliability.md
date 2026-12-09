@@ -4,7 +4,7 @@ Spec: "Booking Reliability: Cutting Cancellations & No-Shows" (29 Nov 2026).
 Evidence: the hand-made report for Tuesday 8 Dec (Dr. Siham's clinic), which is what
 this plan turns into a screen.
 
-Status: **approved 2026-12-09**, Phase 1 built on `feature/booking-reliability`.
+Status: **approved 2026-12-09**. Integration branch `feature/booking-reliability`; Phase 1 on `feature/booking-reliability-1-rules` (PR #43), Phase 2 on `feature/booking-reliability-2-call-list`.
 
 ## What the code already has (and how it changes the spec)
 
@@ -128,10 +128,14 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | Rebooking | A cancel with another booking made within 30 minutes either side is not counted | Matches how the Tuesday report treated visit-type and time changes |
 | Pause | Silent: the same closed screen as a hand block, with the clinic's phone, no reason | Approved 2026-12-09 |
 | Ban message | A points ban names its reason (missed or cancelled late) | Same as the old no-show ban, which already named it |
+| Class with 90%+ but under 3 visits | Committed | The spec's ranges leave this gap; Very committed needs 3 visits, so a perfect newcomer still gets her call |
+| Call list sections | Not committed or banned → high; Committed with a past miss → watch; New → new; rest → committed | Mirrors the Tuesday report's sections on the spec's classes |
+| Call list day | Tomorrow by default; today and the day after one tap away | The report is made the evening before |
+| Phase 2 scope cut | The report's "risky time windows" block and the mobile API for the call list are left out | Not needed to make the calls; revisit after the clinic uses the screen |
 | Legacy API fields | `counted_no_shows`, `threshold`, `window_days` kept; `points`, `points_threshold`, `paused_until` added | Older app builds keep working |
 
 ## Not yet specified
-- Phase 2: the Very committed exemption from the repeat early cancel pause waits for the class (Step 2.1).
+- Later: the report's "risky time windows" (when the doctor may wait with nobody to see) and a call-list endpoint for the mobile app.
 - Phase 3: does `person_key` (the product team's key, made from the phone) follow the profile or the first phone?
 - Phase 3: does WhatsApp opt-out belong to the phone or the patient once a phone has several patients?
 - Phase 5: fog.
@@ -145,7 +149,7 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | Phase | Status |
 | --- | --- |
 | 1 Rule changes | built, tests green; waiting for review and for the clinic switch |
-| 2 Classification + call list | not started |
+| 2 Classification + call list | built, tests green; PR stacked on Phase 1 |
 | 3 Patient profile | not started |
 | 4 Detection | not started |
 | 5 Smart overbooking | not started |

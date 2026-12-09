@@ -552,6 +552,13 @@ return [
             'ban_points' => (int) env('CLINIC_BAN_POINTS', 4),
             'ban_window_days' => (int) env('CLINIC_BAN_WINDOW_DAYS', 60),
             'lift_after_attended' => 2,
+
+            // The class is read from this many of her last counted bookings.
+            'classify_last' => 10,
+
+            // On the call list, a patient who on average arrives this many
+            // minutes after her time is reminded to come on time.
+            'late_arrival_minutes' => 40,
         ],
 
         /*

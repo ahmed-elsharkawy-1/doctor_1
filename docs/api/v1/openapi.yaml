@@ -3438,18 +3438,43 @@ components:
         blocked_at:
           oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
         reason:
-          description: "`no_shows` (the automatic rule) or `manual` (the clinic). Null while allowed."
+          description: "`points` (the reliability rules), `no_shows` (blocks from before points) or `manual` (the clinic). Null while allowed."
           oneOf:
             - allOf: [{ $ref: "#/components/schemas/Display" }]
             - type: "null"
+        points:
+          type: integer
+          description: Points the rules count now (no-show 2, late cancel 1) — inside the window and after the last lift.
+        points_threshold: { type: integer, example: 4 }
+        paused_until:
+          description: When a short pause after a late cancel or a no-show ends. Null when none; `allowed` stays true.
+          oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
         counted_no_shows:
           type: integer
-          description: No-shows the rule counts now — inside the window and after the last lift.
-        threshold: { type: integer, example: 2 }
-        window_days: { type: integer, example: 30 }
+          description: Kept for older builds. No-shows inside the window and after the last lift.
+        threshold: { type: integer, example: 2, description: Kept for older builds. No-shows that alone reach the ban. }
+        window_days: { type: integer, example: 60 }
         rule_enabled:
           type: boolean
-          description: Whether no-shows block automatically at this clinic. A hand block applies either way.
+          description: Whether the reliability rules apply at this clinic. A hand block applies either way.
+        reliability:
+          type: object
+          description: The patient's class, from the last 10 counted bookings (early cancels left out). Shown whatever the switch.
+          properties:
+            class:
+              description: "`very_committed`, `committed`, `not_committed` or `new`."
+              allOf: [{ $ref: "#/components/schemas/Display" }]
+            summary: { type: string, example: "حضور 2 من 3 · عدم حضور 1" }
+            attended: { type: integer }
+            no_shows: { type: integer }
+            late_cancels: { type: integer }
+            early_cancels: { type: integer }
+            rate:
+              description: Attended out of counted, 0–100. Null for a new patient.
+              oneOf: [{ type: integer }, { type: "null" }]
+            average_delay_minutes:
+              description: How late she arrives on average (negative is early). Null when unknown.
+              oneOf: [{ type: integer }, { type: "null" }]
 
     WhatsAppConsent:
       type: object

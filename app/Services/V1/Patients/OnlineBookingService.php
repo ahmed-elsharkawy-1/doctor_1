@@ -6,10 +6,12 @@ use App\Enums\BookingOutcome;
 use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
 use App\Enums\OnlineBookingBlockReason;
+use App\Enums\PatientClass;
 use App\Models\Clinic;
 use App\Models\Patient;
 use App\Services\V1\Reliability\BookingOutcomes;
 use App\Services\V1\Reliability\Outcome;
+use App\Services\V1\Reliability\PatientClassifier;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -18,7 +20,8 @@ use Illuminate\Support\Collection;
  *
  * At a clinic with the rules on (`clinics.no_show_block_enabled`):
  *  - **Pause.** A late cancel closes the page to her for 48 hours, a no-show
- *    for 72, a third early cancel inside 14 days for 48. Nothing is stored;
+ *    for 72, a third early cancel inside 14 days for 48 (not for a very
+ *    committed patient). Nothing is stored;
  *    it is read from her bookings, and it ends on its own.
  *  - **Ban.** A no-show is 2 points, a late cancel 1, an early cancel 0. At
  *    4 points inside the last 60 days she is blocked (two no-shows still
@@ -37,6 +40,7 @@ class OnlineBookingService
 {
     public function __construct(
         private readonly BookingOutcomes $outcomes,
+        private readonly PatientClassifier $classifier,
     ) {}
 
     /** The stored ban: by the rules or by the clinic's hand. */
@@ -78,6 +82,12 @@ class OnlineBookingService
         }
 
         $repeat = $this->repeatEarlyCancelEnd($counted, (int) $hours['repeat_early_cancel']);
+
+        // A very committed patient cancelling early, however often, is
+        // planning ahead, not hoarding slots.
+        if ($repeat !== null && $this->classifier->for($patient)->class === PatientClass::VERY_COMMITTED) {
+            $repeat = null;
+        }
 
         if ($repeat !== null && ($until === null || $repeat->gt($until))) {
             $until = $repeat;

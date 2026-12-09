@@ -5,6 +5,7 @@ namespace App\Services\V1\Reliability;
 use App\Enums\BookingOutcome;
 use App\Enums\BookingStatus;
 use App\Models\Booking;
+use App\Models\Clinic;
 use App\Models\Patient;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -37,13 +38,41 @@ final class BookingOutcomes
      */
     public function for(Patient $patient): Collection
     {
-        $timezone = $patient->clinic->timezone ?? config('app.timezone');
+        return $this->fromBookings(
+            $patient->bookings()->orderBy('visit_date')->orderBy('start_at')->get(),
+            $patient->clinic->timezone ?? config('app.timezone'),
+        );
+    }
 
-        $bookings = $patient->bookings()
+    /**
+     * The same for many patients of one clinic, in one query — a day's list.
+     *
+     * @param  iterable<int>  $patientIds
+     * @return array<int, Collection<int, Outcome>> keyed by patient id; every id present
+     */
+    public function forPatients(Clinic $clinic, iterable $patientIds): array
+    {
+        $ids = collect($patientIds)->filter()->unique()->values();
+        $timezone = $clinic->timezone ?? config('app.timezone');
+
+        $byPatient = $clinic->bookings()
+            ->whereIn('patient_id', $ids)
             ->orderBy('visit_date')
             ->orderBy('start_at')
-            ->get();
+            ->get()
+            ->groupBy('patient_id');
 
+        return $ids->mapWithKeys(fn (int $id): array => [
+            $id => $this->fromBookings($byPatient->get($id, collect()), $timezone),
+        ])->all();
+    }
+
+    /**
+     * @param  Collection<int, Booking>  $bookings  one patient's, oldest first
+     * @return Collection<int, Outcome>
+     */
+    private function fromBookings(Collection $bookings, string $timezone): Collection
+    {
         return $bookings
             ->map(fn (Booking $booking): ?Outcome => $this->read($booking, $bookings, $timezone))
             ->filter()
