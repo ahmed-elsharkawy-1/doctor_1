@@ -2,7 +2,9 @@
 
 namespace App\Livewire\Patient;
 
+use App\Enums\BookingConfirmVersion;
 use App\Exceptions\ApiException;
+use App\Exceptions\BookingConfirmVersionChanged;
 use App\Models\Booking;
 use App\Models\Branch;
 use App\Models\Clinic;
@@ -102,6 +104,15 @@ class BookVisit extends Component
 
     /** Whether the "how the waiting list works" sheet is open. */
     public bool $showWaitingSheet = false;
+
+    /**
+     * The popup open before booking, by its version — null while closed.
+     *
+     * Only ever "what the patient was shown": the server works the version
+     * out itself when they open it and again when they confirm, so an edited
+     * value can at worst make confirm() re-show the popup.
+     */
+    public ?string $confirmVersion = null;
 
     public ?string $notice = null;
 
@@ -599,7 +610,64 @@ class BookVisit extends Component
         });
     }
 
+    /**
+     * The popup before booking. Which version is the server's call, made
+     * here from the clock and the clinic's reminder settings; nothing is
+     * written until its primary button calls confirm().
+     */
+    public function openConfirm(): void
+    {
+        $this->validateBooking();
+        $this->clearNotice();
+
+        $this->confirmVersion = $this->service()->confirmVersion(
+            $this->clinic(),
+            $this->date,
+            (string) $this->startTime,
+            $this->bookingBranch(),
+        )->value;
+    }
+
+    /** «رجوع», Escape, or a tap outside: closes the popup, cancels nothing. */
+    public function closeConfirm(): void
+    {
+        $this->confirmVersion = null;
+    }
+
     public function confirm(): void
+    {
+        $this->validateBooking();
+
+        try {
+            $this->run(function (): void {
+                $booking = $this->service()->confirm(
+                    $this->clinic(),
+                    $this->name,
+                    (int) $this->visitTypeId,
+                    $this->date,
+                    (string) $this->startTime,
+                    $this->holdToken(),
+                    $this->bookingBranch(),
+                    BookingConfirmVersion::tryFrom((string) $this->confirmVersion),
+                );
+
+                $this->confirmedBookingId = $booking->id;
+                $this->heldSlot()->forget($this->clinic());
+                $this->startTime = null;
+                $this->confirmVersion = null;
+            }, null, function (): void {
+                // The refusal is on the page behind it.
+                $this->confirmVersion = null;
+            });
+        } catch (BookingConfirmVersionChanged $e) {
+            // Opened before the reminder went out, tapped after it: nothing
+            // was booked. Show the popup that applies now; the slot is still
+            // held, so tapping again books it.
+            $this->confirmVersion = $e->current->value;
+        }
+    }
+
+    private function validateBooking(): void
     {
         $this->validate([
             'name' => ['required', 'string', 'max:255', new FullName],
@@ -607,22 +675,6 @@ class BookVisit extends Component
             'date' => ['required', 'date_format:Y-m-d'],
             'startTime' => ['required', 'date_format:H:i'],
         ]);
-
-        $this->run(function (): void {
-            $booking = $this->service()->confirm(
-                $this->clinic(),
-                $this->name,
-                (int) $this->visitTypeId,
-                $this->date,
-                (string) $this->startTime,
-                $this->holdToken(),
-                $this->bookingBranch(),
-            );
-
-            $this->confirmedBookingId = $booking->id;
-            $this->heldSlot()->forget($this->clinic());
-            $this->startTime = null;
-        }, null);
     }
 
     /*

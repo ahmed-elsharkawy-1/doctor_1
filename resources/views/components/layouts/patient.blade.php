@@ -50,6 +50,8 @@
             --danger: #C0392B;
             --danger-bg: #FBECEA;
             --danger-ink: #8E2E22;
+            --warn: #C9661A;
+            --warn-bg: #FDEFE2;
             --surface: #FFFFFF;
             --surface-2: #F6F9FC;
             --line: #E5ECF3;
@@ -497,6 +499,15 @@
         .sheet-grip { justify-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--line-strong); }
         .sheet-title { margin: 0; font-size: 19px; font-weight: 800; text-align: center; }
         .sheet-actions { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+
+        /* The popup before booking: warning icon, title, body, the note. */
+        .confirm-sheet { padding-top: 22px; outline: none; }
+        .confirm-icon {
+            justify-self: center; width: 56px; height: 56px; border-radius: 50%;
+            display: grid; place-items: center;
+            background: var(--warn-bg); color: var(--warn);
+        }
+        .confirm-body { margin: -6px 0 0; font-size: 14.5px; line-height: 1.75; color: var(--ink-soft); text-align: center; }
 
         .wl-steps {
             list-style: none; margin: 0; padding: 14px; display: grid; gap: 22px;
