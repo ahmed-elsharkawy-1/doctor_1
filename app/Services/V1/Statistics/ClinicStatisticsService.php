@@ -81,6 +81,7 @@ class ClinicStatisticsService
                 'satisfaction' => $this->satisfaction(),
             ],
             comments: $this->topComments(),
+            attendance: app(AttendanceStatistics::class)->for($clinic, $this->from, $this->to, $this->minSample()),
         );
     }
 
