@@ -104,6 +104,10 @@
         <div>
             <div style="font-size:0.85rem;color:var(--muted)">{{ __('patient.online_booking.title') }}</div>
             <div style="margin-top:0.3rem">
+                <span class="pill {{ \App\Enums\PatientClass::from($onlineBooking['reliability']['class']['value'])->pill() }}">{{ $onlineBooking['reliability']['class']['display'] }}</span>
+                <span class="meta">· {{ $onlineBooking['reliability']['summary'] }}</span>
+            </div>
+            <div style="margin-top:0.3rem">
                 @if ($onlineBooking['allowed'])
                     <span class="pill">{{ __('patient.online_booking.allowed') }}</span>
                 @else

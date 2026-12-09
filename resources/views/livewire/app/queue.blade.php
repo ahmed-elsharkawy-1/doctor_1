@@ -260,6 +260,14 @@
                                 </div>
                             @endif
 
+                            {{-- How reliable she has been (booking reliability). --}}
+                            @if (isset($reliability[$booking->patient_id]))
+                                @php($record = $reliability[$booking->patient_id])
+                                <div style="margin-top:0.3rem">
+                                    <span class="pill {{ $record->class->pill() }}" title="{{ $record->summary() }}">{{ $record->class->label() }}</span>
+                                </div>
+                            @endif
+
                             {{-- Kept off the public booking page. --}}
                             @if ($booking->patient?->online_booking_blocked_at !== null)
                                 <div style="margin-top:0.3rem">

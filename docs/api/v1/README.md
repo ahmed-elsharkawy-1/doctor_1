@@ -955,6 +955,10 @@ before, and a booking they already have is kept.
   ends (null when none); `allowed` stays true, because nothing is stored.
 - `counted_no_shows` and `threshold` (2 no-shows) are kept for older builds;
   show `points` of `points_threshold`.
+- `reliability`: her class from the last 10 counted bookings (early cancels
+  left out): `very_committed` (3+ attended, 90%+), `committed` (70%+),
+  `not_committed` (under 70%) or `new` (nothing yet), with a one-line
+  `summary` to show as is. Shown whatever `rule_enabled` says.
 - **By hand:** the clinic can block anyone (`reason.value` is `manual`),
   whether the rule is on or not.
 - **Lifting:** the clinic allows them again. No-shows before that moment stop

@@ -24,6 +24,7 @@
         ['route' => 'app.queue',        'label' => __('app.nav.queue'),     'ability' => 'queue.manage'],
         ['route' => 'app.bookings.new', 'label' => __('app.nav.new'),       'ability' => 'bookings.manage'],
         ['route' => 'app.patients',     'label' => __('app.nav.patients'),  'ability' => 'patients.view'],
+        ['route' => 'app.calls',        'label' => __('reliability.calls.nav'), 'ability' => 'queue.manage'],
         ['route' => 'app.delay',        'label' => __('app.nav.delay'),     'ability' => 'queue.manage'],
         // Hidden, not removed: unused for now, until it is settled with the
         // product and mobile teams. The screen and its route still work.
