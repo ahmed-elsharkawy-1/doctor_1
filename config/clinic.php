@@ -509,17 +509,49 @@ return [
         'require_otp' => (bool) env('CLINIC_SELF_BOOKING_REQUIRE_OTP', true),
 
         /*
-        | Keeping a patient who keeps not turning up off this page.
+        | Booking reliability: what a no-show or a late cancel costs a patient
+        | on this page, at a clinic with `no_show_block_enabled` on (shown to
+        | the clinic as «قواعد الالتزام بالمواعيد»). See
+        | App\Services\V1\Reliability and docs/PLAN-booking-reliability.md.
         |
-        | This many no-shows inside the last `window_days` days blocks the
-        | patient from booking here, at a clinic with `no_show_block_enabled`
-        | on. Every no-show counts, whoever made the booking; the block only
-        | closes this page — the clinic can still book them by phone, and can
-        | lift it (after which only newer no-shows count).
+        | Every rule only closes this page. The clinic books anybody by phone.
         */
-        'no_show_block' => [
-            'threshold' => (int) env('CLINIC_NO_SHOW_BLOCK_COUNT', 2),
-            'window_days' => (int) env('CLINIC_NO_SHOW_BLOCK_DAYS', 30),
+        'reliability' => [
+            // A patient cancel this close to the appointment is "late": the
+            // slot is usually lost. Further ahead it is "early" and costs
+            // nothing, so cancelling stays cheaper than not coming.
+            'late_cancel_hours' => (int) env('CLINIC_LATE_CANCEL_HOURS', 5),
+
+            // A cancel followed by a new booking this soon is a change of
+            // time or visit type, not a real cancel.
+            'rebooked_within_minutes' => 30,
+
+            // A pause on this page after each kind of event.
+            'cooldown_hours' => [
+                'late_cancel' => 48,
+                'no_show' => 72,
+                'repeat_early_cancel' => 48,
+            ],
+
+            // This many early cancels inside `days` days earns the pause above.
+            'repeat_early_cancel' => [
+                'count' => 3,
+                'days' => 14,
+            ],
+
+            // Points per event. Early cancels cost none.
+            'points' => [
+                'no_show' => 2,
+                'late_cancel' => 1,
+            ],
+
+            // `ban_points` inside the last `ban_window_days` days blocks the
+            // patient until the clinic lifts it, or until she comes to
+            // `lift_after_attended` visits in a row booked by the clinic.
+            // Two no-shows still reach it, as the old rule did.
+            'ban_points' => (int) env('CLINIC_BAN_POINTS', 4),
+            'ban_window_days' => (int) env('CLINIC_BAN_WINDOW_DAYS', 60),
+            'lift_after_attended' => 2,
         ],
 
         /*

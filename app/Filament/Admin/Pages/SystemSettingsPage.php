@@ -140,10 +140,11 @@ class SystemSettingsPage extends Page
                 Section::make(__('filament.system_settings.section.no_show_block'))
                     ->description(__('filament.system_settings.section.no_show_block_hint'))
                     ->schema([
-                        $number('self_booking.no_show_block.threshold', 1, 10),
-                        $number('self_booking.no_show_block.window_days', 7, 180),
+                        $number('self_booking.reliability.ban_points', 1, 20),
+                        $number('self_booking.reliability.ban_window_days', 7, 180),
+                        $number('self_booking.reliability.late_cancel_hours', 1, 48),
                     ])
-                    ->columns(2),
+                    ->columns(3),
 
                 Section::make(__('filament.system_settings.section.queue'))
                     ->schema([

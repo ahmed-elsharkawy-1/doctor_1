@@ -215,7 +215,7 @@ class ReservationExport
     public static function isCancellation(Booking $booking): bool
     {
         return $booking->status === BookingStatus::CANCELLED
-            && in_array($booking->cancel_reason, [CancelReason::PATIENT_CANCELLED, CancelReason::EMERGENCY], true);
+            && in_array($booking->cancel_reason, [CancelReason::PATIENT_CANCELLED, CancelReason::EMERGENCY, CancelReason::CLINIC], true);
     }
 
     /**

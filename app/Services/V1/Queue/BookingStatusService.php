@@ -76,6 +76,11 @@ class BookingStatusService
             $this->messaging->sendVisitCompleted($booking->clinic, $booking);
         }
 
+        // A visit she came to can lift a ban the rules set.
+        if ($booking->patient !== null) {
+            $this->onlineBooking->review($booking->patient);
+        }
+
         return $booking;
     }
 
@@ -107,7 +112,7 @@ class BookingStatusService
             // A patient who keeps not turning up loses the public booking
             // page. After the transition, so the rule counts this one too.
             if ($booking->patient !== null) {
-                $this->onlineBooking->checkAfterNoShow($booking->patient);
+                $this->onlineBooking->review($booking->patient);
             }
 
             return $booking;
@@ -147,7 +152,14 @@ class BookingStatusService
         // is the only one anybody else's screen needs to hear about.
         SlotsChanged::dispatch($booking->clinic, $booking->visit_date->toDateString());
 
-        return $booking->refresh();
+        $booking->refresh();
+
+        // Her own cancel, if late, counts towards the ban.
+        if ($reason->isPatients() && $booking->patient !== null) {
+            $this->onlineBooking->review($booking->patient);
+        }
+
+        return $booking;
     }
 
     /**

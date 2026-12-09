@@ -187,15 +187,15 @@ class ClinicForm
                         ->default(true)
                         ->helperText(__('filament.clinic.otp_required_hint')),
 
-                    // Blocks a patient from the public page after repeated
-                    // no-shows. Off until somebody decides this clinic gets
-                    // it; the clinic can still block or allow anyone by hand.
+                    // The reliability rules: pauses and a points ban on the
+                    // public page. Off until somebody decides this clinic gets
+                    // them; the clinic can still block or allow anyone by hand.
                     Toggle::make('no_show_block_enabled')
                         ->label(__('filament.clinic.no_show_block_enabled'))
                         ->default(false)
                         ->helperText(fn (): string => __('filament.clinic.no_show_block_enabled_hint', [
-                            'count' => config('clinic.self_booking.no_show_block.threshold'),
-                            'days' => config('clinic.self_booking.no_show_block.window_days'),
+                            'count' => config('clinic.self_booking.reliability.ban_points'),
+                            'days' => config('clinic.self_booking.reliability.ban_window_days'),
                         ])),
 
                     // The waiting list for a full day. Off until somebody

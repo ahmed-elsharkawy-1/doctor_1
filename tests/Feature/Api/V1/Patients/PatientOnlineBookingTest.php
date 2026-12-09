@@ -79,9 +79,12 @@ class PatientOnlineBookingTest extends TestCase
         $this->assertTrue($online['allowed']);
         $this->assertNull($online['blocked_at']);
         $this->assertNull($online['reason']);
+        $this->assertSame(0, $online['points']);
+        $this->assertSame(4, $online['points_threshold']);
+        $this->assertNull($online['paused_until']);
         $this->assertSame(0, $online['counted_no_shows']);
         $this->assertSame(2, $online['threshold']);
-        $this->assertSame(30, $online['window_days']);
+        $this->assertSame(60, $online['window_days']);
         $this->assertTrue($online['rule_enabled']);
     }
 
