@@ -4,16 +4,19 @@ namespace App\Services\V1\Booking;
 
 use App\DTOs\V1\Booking\BookingData;
 use App\Enums\ApiErrorCode;
+use App\Enums\BookingConfirmVersion;
 use App\Enums\BookingSource;
 use App\Enums\DayOfWeek;
 use App\Enums\OnlineBookingBlockReason;
 use App\Exceptions\ApiException;
+use App\Exceptions\BookingConfirmVersionChanged;
 use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\Patient;
 use App\Models\VisitType;
 use App\Models\WaitingListEntry;
 use App\Services\Settings\SystemSettings;
+use App\Services\V1\Messaging\DailyReminderSchedule;
 use App\Services\V1\Patients\OnlineBookingService;
 use App\Services\V1\Patients\PatientService;
 use App\Services\V1\Patients\PhoneVerificationService;
@@ -52,6 +55,7 @@ class PatientBookingService
         private readonly OnlineBookingService $onlineBooking,
         private readonly WaitingListService $waitingList,
         private readonly SystemSettings $settings,
+        private readonly DailyReminderSchedule $dailyReminder,
     ) {}
 
     /*
@@ -662,10 +666,31 @@ class PatientBookingService
     }
 
     /**
+     * Which popup to show before booking this slot, as of now.
+     *
+     * Version A while the visit-day reminder is still to come for it: the
+     * patient confirms or cancels from that. Version B when it will not — it
+     * has already gone out today, or this booking would not get one.
+     */
+    public function confirmVersion(Clinic $clinic, string $date, string $startTime): BookingConfirmVersion
+    {
+        $startAt = $this->slots->startAt($clinic, $date, $startTime);
+
+        return $this->dailyReminder->willRemind($clinic, $date, $startAt, $this->verifiedPatient($clinic))
+            ? BookingConfirmVersion::REMINDER_AHEAD
+            : BookingConfirmVersion::CONFIRMS_NOW;
+    }
+
+    /**
      * Writes the booking.
      *
      * Every rule that decided what to render is asked again here, because the
      * render happened on data the browser could since have changed.
+     *
+     * So is the popup's version: `$shown` is the one the patient tapped. If
+     * it no longer applies, nothing is booked and BookingConfirmVersionChanged
+     * says which one does, so the page can show it. The popup is wording
+     * only: either version books the same ordinary booking.
      */
     public function confirm(
         Clinic $clinic,
@@ -674,6 +699,7 @@ class PatientBookingService
         string $date,
         string $startTime,
         ?string $holdToken = null,
+        ?BookingConfirmVersion $shown = null,
     ): Booking {
         $this->assertOpen($clinic);
         $phone = $this->assertVerified($clinic);
@@ -689,6 +715,12 @@ class PatientBookingService
                 __('booking.self_booking.already_booked'),
                 http: 409,
             );
+        }
+
+        $version = $this->confirmVersion($clinic, $date, $startTime);
+
+        if ($shown !== null && $shown !== $version) {
+            throw new BookingConfirmVersionChanged($version);
         }
 
         return $this->bookings->create(

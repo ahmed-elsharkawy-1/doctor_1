@@ -155,6 +155,24 @@ return [
     | The public self-booking page, where the patient books for themselves.
     */
     'self_booking' => [
+        // Shown before the booking is written. The server picks the version:
+        // reminder_ahead while the WhatsApp reminder is still to come,
+        // confirms_now when it will not. Wording only: the booking is the same.
+        'confirm_popup' => [
+            'reminder_ahead' => [
+                'title' => 'Missing your visit closes online booking',
+                'body' => "You'll get a WhatsApp on the day of your appointment to confirm or cancel. If you can't come, cancel from there. If you confirm and then cancel or don't come, booking from the app stops for good and you'll need to visit the clinic to book.",
+                'confirm' => "I'll be there, confirm",
+            ],
+            'confirms_now' => [
+                'title' => 'Missing your visit stops online booking',
+                'body' => "If you don't come, or cancel late after confirming, future bookings will be at the clinic only.",
+                'confirm' => 'Confirm booking',
+            ],
+            'note' => 'The time is approximate and may run late depending on the patients before you.',
+            'back' => 'Back',
+        ],
+
         // How the code arrives — follows the bound driver, not fixed copy.
         'channel_sms' => 'SMS',
         'channel_whatsapp' => 'WhatsApp',
