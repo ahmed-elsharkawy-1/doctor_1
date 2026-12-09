@@ -959,6 +959,11 @@ before, and a booking they already have is kept.
   left out): `very_committed` (3+ attended, 90%+), `committed` (70%+),
   `not_committed` (under 70%) or `new` (nothing yet), with a one-line
   `summary` to show as is. Shown whatever `rule_enabled` says.
+  `reliability.linked_patients` are her files on other numbers the clinic
+  said are her: the class, points, pauses and ban read them all, and a ban
+  on any of them shows here as hers. `reliability.possible_matches` are
+  files with the same full name on another number, not yet decided (decided
+  on the web app's patient page for now).
 - **By hand:** the clinic can block anyone (`reason.value` is `manual`),
   whether the rule is on or not.
 - **Lifting:** the clinic allows them again. No-shows before that moment stop

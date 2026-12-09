@@ -27,6 +27,10 @@ use Illuminate\Support\Collection;
  */
 final class BookingOutcomes
 {
+    public function __construct(
+        private readonly PatientLinks $links,
+    ) {}
+
     /**
      * Every counted booking, oldest first.
      *
@@ -38,37 +42,41 @@ final class BookingOutcomes
      */
     public function for(Patient $patient): Collection
     {
-        return $this->fromBookings(
-            $patient->bookings()->orderBy('visit_date')->orderBy('start_at')->get(),
-            $patient->clinic->timezone ?? config('app.timezone'),
-        );
+        return $this->forPatients($patient->clinic, [$patient->id])[$patient->id];
     }
 
     /**
      * The same for many patients of one clinic, in one query — a day's list.
+     * Each patient's history includes every file linked to hers
+     * (PatientLinks): one person, however many numbers.
      *
      * @param  iterable<int>  $patientIds
      * @return array<int, Collection<int, Outcome>> keyed by patient id; every id present
      */
     public function forPatients(Clinic $clinic, iterable $patientIds): array
     {
-        $ids = collect($patientIds)->filter()->unique()->values();
+        $groups = $this->links->groupsFor($clinic->id, $patientIds);
         $timezone = $clinic->timezone ?? config('app.timezone');
 
         $byPatient = $clinic->bookings()
-            ->whereIn('patient_id', $ids)
+            ->whereIn('patient_id', collect($groups)->flatten()->unique()->values())
             ->orderBy('visit_date')
             ->orderBy('start_at')
             ->get()
             ->groupBy('patient_id');
 
-        return $ids->mapWithKeys(fn (int $id): array => [
-            $id => $this->fromBookings($byPatient->get($id, collect()), $timezone),
-        ])->all();
+        return collect($groups)->map(function (array $group) use ($byPatient, $timezone): Collection {
+            $bookings = collect($group)
+                ->flatMap(fn (int $id) => $byPatient->get($id, collect()))
+                ->sortBy(fn (Booking $booking): string => $booking->visit_date->toDateString().' '.$booking->start_at?->format('H:i:s'))
+                ->values();
+
+            return $this->fromBookings($bookings, $timezone);
+        })->all();
     }
 
     /**
-     * @param  Collection<int, Booking>  $bookings  one patient's, oldest first
+     * @param  Collection<int, Booking>  $bookings  one person's (all her linked files), oldest first
      * @return Collection<int, Outcome>
      */
     private function fromBookings(Collection $bookings, string $timezone): Collection

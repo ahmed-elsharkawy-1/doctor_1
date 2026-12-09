@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\BookingStatus;
 use App\Enums\OnlineBookingBlockReason;
 use App\Enums\WhatsAppOptOutSource;
+use App\Support\NameKey;
 use App\Support\PersonKey;
 use Database\Factories\PatientFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -58,6 +59,13 @@ class Patient extends Model
             }
 
             $patient->person_key ??= PersonKey::for($patient->phone);
+        });
+
+        // The normalised name two files are matched on (booking reliability).
+        static::saving(function (Patient $patient): void {
+            if ($patient->isDirty('name') || ! $patient->exists) {
+                $patient->name_key = NameKey::for($patient->name);
+            }
         });
 
         static::created(function (Patient $patient): void {

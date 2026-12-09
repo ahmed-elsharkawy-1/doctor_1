@@ -3475,6 +3475,22 @@ components:
             average_delay_minutes:
               description: How late she arrives on average (negative is early). Null when unknown.
               oneOf: [{ type: integer }, { type: "null" }]
+            linked_patients:
+              type: array
+              description: Her other files (other numbers) the clinic said are the same person. The class, points, pauses and ban read all of them.
+              items: { $ref: "#/components/schemas/LinkedPatientFile" }
+            possible_matches:
+              type: array
+              description: Files on another number with the same full name, not yet decided. Decided on the web app's patient page for now.
+              items: { $ref: "#/components/schemas/LinkedPatientFile" }
+
+    LinkedPatientFile:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        code: { type: string }
+        phone: { $ref: "#/components/schemas/Display" }
 
     WhatsAppConsent:
       type: object

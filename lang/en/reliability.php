@@ -55,5 +55,20 @@ return [
         'check_visit_type' => 'Booked a follow-up with no visit before — check it is not a first visit',
         'message_failed' => 'The reminder message failed',
         'blocked' => 'Blocked from online booking',
+        'possible_match' => 'The same name on another number — check the patient page',
+    ],
+
+    'match' => [
+        'title' => 'Possibly the same patient',
+        'hint' => 'The same full name on another number. If it is one person, reliability, points and bans count across both files.',
+        'same' => 'Same patient',
+        'not_same' => 'Not the same',
+        'linked_ok' => 'Files linked: reliability, points and bans now count across both',
+        'separated_ok' => 'Done, these two files will not come up again',
+        'linked_title' => 'Files linked to the same patient',
+        'linked_hint' => 'Each file keeps its number, code and visits; reliability, points and bans count across all of them.',
+        'unlink' => 'Unlink',
+        'unlink_confirm' => 'Unlink? Each file will count on its own again.',
+        'pill' => 'Name on another number',
     ],
 ];

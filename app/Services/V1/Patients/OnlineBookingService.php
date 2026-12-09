@@ -12,6 +12,7 @@ use App\Models\Patient;
 use App\Services\V1\Reliability\BookingOutcomes;
 use App\Services\V1\Reliability\Outcome;
 use App\Services\V1\Reliability\PatientClassifier;
+use App\Services\V1\Reliability\PatientLinks;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -41,12 +42,32 @@ class OnlineBookingService
     public function __construct(
         private readonly BookingOutcomes $outcomes,
         private readonly PatientClassifier $classifier,
+        private readonly PatientLinks $links,
     ) {}
 
-    /** The stored ban: by the rules or by the clinic's hand. */
+    /**
+     * The stored ban, by the rules or by the clinic's hand — on her file or
+     * on any file linked to it: one person, however many numbers.
+     */
     public function isBlocked(Patient $patient): bool
     {
-        return $patient->online_booking_blocked_at !== null;
+        return $this->blockedFile($patient) !== null;
+    }
+
+    /** Why she is blocked, from whichever of her files holds the ban. */
+    public function blockReason(Patient $patient): ?OnlineBookingBlockReason
+    {
+        return $this->blockedFile($patient)?->online_booking_block_reason;
+    }
+
+    /** The file holding her ban: her own first, then a linked one. */
+    public function blockedFile(Patient $patient): ?Patient
+    {
+        if ($patient->online_booking_blocked_at !== null) {
+            return $patient;
+        }
+
+        return $this->linkedFiles($patient)->first(fn (Patient $file): bool => $file->online_booking_blocked_at !== null);
     }
 
     /** Banned, or inside a pause: the public page is closed to her. */
@@ -134,8 +155,10 @@ class OnlineBookingService
      */
     public function review(Patient $patient): bool
     {
-        if ($this->isBlocked($patient)) {
-            if ($patient->online_booking_block_reason !== OnlineBookingBlockReason::MANUAL && $this->earnedLift($patient)) {
+        $blocked = $this->blockedFile($patient);
+
+        if ($blocked !== null) {
+            if ($blocked->online_booking_block_reason !== OnlineBookingBlockReason::MANUAL && $this->earnedLift($patient, $blocked)) {
                 $this->allow($patient);
             }
 
@@ -189,7 +212,7 @@ class OnlineBookingService
             ->orderBy('id')
             ->get()
             ->each(fn (Patient $patient) => $patient->setRelation('clinic', $clinic))
-            ->filter(fn (Patient $patient) => $this->points($patient) >= $this->banPoints())
+            ->filter(fn (Patient $patient) => ! $this->isBlocked($patient) && $this->points($patient) >= $this->banPoints())
             ->values();
     }
 
@@ -204,16 +227,21 @@ class OnlineBookingService
     }
 
     /**
-     * The clinic lifts a block (or the rules do). What happened before this
-     * moment stops counting, for the ban and for pauses.
+     * The clinic lifts a block (or the rules do), on her file and every file
+     * linked to it. What happened before this moment stops counting, for
+     * the ban and for pauses.
      */
     public function allow(Patient $patient): Patient
     {
-        $patient->forceFill([
-            'online_booking_blocked_at' => null,
-            'online_booking_block_reason' => null,
-            'online_booking_allowed_at' => $this->now($patient),
-        ])->save();
+        $now = $this->now($patient);
+
+        foreach ($this->linkedFiles($patient)->prepend($patient) as $file) {
+            $file->forceFill([
+                'online_booking_blocked_at' => null,
+                'online_booking_block_reason' => null,
+                'online_booking_allowed_at' => $now,
+            ])->save();
+        }
 
         return $patient;
     }
@@ -237,7 +265,7 @@ class OnlineBookingService
     private function counted(Patient $patient): Collection
     {
         $outcomes = $this->outcomes->for($patient);
-        $allowedAt = $this->wallOf($patient, $patient->online_booking_allowed_at);
+        $allowedAt = $this->wallOf($patient, $this->linkedFiles($patient)->prepend($patient)->max('online_booking_allowed_at'));
 
         return $allowedAt === null
             ? $outcomes
@@ -288,10 +316,10 @@ class OnlineBookingService
      * A ban the rules set lifts once her last visits since it, `lift_after_attended`
      * of them, all came and were all booked by the clinic.
      */
-    private function earnedLift(Patient $patient): bool
+    private function earnedLift(Patient $patient, Patient $blocked): bool
     {
         $needed = max(1, (int) config('clinic.self_booking.reliability.lift_after_attended'));
-        $blockedAt = $this->wallOf($patient, $patient->online_booking_blocked_at);
+        $blockedAt = $this->wallOf($patient, $blocked->online_booking_blocked_at);
 
         $since = $this->outcomes->for($patient)
             ->filter(fn (Outcome $outcome): bool => $outcome->closedAt->gt($blockedAt))
@@ -306,6 +334,12 @@ class OnlineBookingService
             fn (Outcome $outcome): bool => $outcome->outcome === BookingOutcome::ATTENDED
                 && $outcome->booking->source === BookingSource::CLINIC,
         );
+    }
+
+    /** @return Collection<int, Patient> her other files, linked by the clinic */
+    private function linkedFiles(Patient $patient): Collection
+    {
+        return $patient->id === null ? collect() : $this->links->linked($patient);
     }
 
     private function stamp(Patient $patient, OnlineBookingBlockReason $reason): void

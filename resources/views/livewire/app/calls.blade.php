@@ -107,7 +107,11 @@
                             </div>
 
                             @foreach ($row->notes as $note)
-                                <div class="note">{{ __('reliability.note.'.$note) }}</div>
+                                @if ($note === 'possible_match')
+                                    <a class="note" href="{{ route('app.patients.show', $booking->patient) }}">{{ __('reliability.note.'.$note) }}</a>
+                                @else
+                                    <div class="note">{{ __('reliability.note.'.$note) }}</div>
+                                @endif
                             @endforeach
 
                             @if ($row->action !== null)

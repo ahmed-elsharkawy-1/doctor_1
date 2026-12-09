@@ -132,12 +132,19 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | Call list sections | Not committed or banned → high; Committed with a past miss → watch; New → new; rest → committed | Mirrors the Tuesday report's sections on the spec's classes |
 | Call list day | Tomorrow by default; today and the day after one tap away | The report is made the evening before |
 | Phase 2 scope cut | The report's "risky time windows" block and the mobile API for the call list are left out | Not needed to make the calls; revisit after the clinic uses the screen |
+| One patient on two numbers | Link the two files, never merge: each keeps its number, code and visits; the class, points, pauses and ban read all linked files | Decided 2026-12-09 (merging was offered with undo; the clinic chose linking). Replaces the plan's "patient_phones" table |
+| Who links | The secretary, after an alert; nothing is linked automatically | Decided 2026-12-09 |
+| Name match | Full name, three parts or more, normalised (NameKey) | Decided 2026-12-09, over first-two-names, for fewer alerts |
+| Where the alert shows | Patient page (with «نفس المريض» / «مش نفس المريض»), calls screen note, queue pill | Decided 2026-12-09 |
+| "Not the same" | Stored, so the pair is never raised again; unlinking a mistaken link does the same | Avoids asking twice |
+| Messages | Go to the number of the file the booking is on, which is the number she booked from | Decided 2026-12-09; follows from linking instead of merging |
+| Mobile lookup with several patients on a phone (3b) | Keep `patient`, add `patients` | Decided 2026-12-09 |
+| Person key | Stays with the patient file | Decided 2026-12-09 |
+| WhatsApp opt-out on a shared phone (3b) | Applies to the whole phone | Decided 2026-12-09 |
 | Legacy API fields | `counted_no_shows`, `threshold`, `window_days` kept; `points`, `points_threshold`, `paused_until` added | Older app builds keep working |
 
 ## Not yet specified
 - Later: the report's "risky time windows" (when the doctor may wait with nobody to see) and a call-list endpoint for the mobile app.
-- Phase 3: does `person_key` (the product team's key, made from the phone) follow the profile or the first phone?
-- Phase 3: does WhatsApp opt-out belong to the phone or the patient once a phone has several patients?
 - Phase 5: fog.
 
 ## Always / Never
@@ -150,6 +157,7 @@ number. Needs a capacity rule in `SlotAvailabilityService`, a pair concept in
 | --- | --- |
 | 1 Rule changes | built, tests green; waiting for review and for the clinic switch |
 | 2 Classification + call list | built, tests green; PR stacked on Phase 1 |
-| 3 Patient profile | not started |
+| 3a Linking files (one patient, several numbers) | built, tests green; PR stacked on Phase 2 |
+| 3b Several patients on one phone | not started |
 | 4 Detection | not started |
 | 5 Smart overbooking | not started |

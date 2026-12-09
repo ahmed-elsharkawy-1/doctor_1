@@ -677,7 +677,7 @@ class PatientBookingService
             return __('booking.self_booking.blocked_lead_manual');
         }
 
-        return match ($patient->online_booking_block_reason) {
+        return match ($this->onlineBooking->blockReason($patient)) {
             OnlineBookingBlockReason::NO_SHOWS => __('booking.self_booking.blocked_lead'),
             OnlineBookingBlockReason::POINTS => __('booking.self_booking.blocked_lead_points'),
             default => __('booking.self_booking.blocked_lead_manual'),
