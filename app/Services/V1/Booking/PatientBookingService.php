@@ -23,6 +23,7 @@ use App\Services\V1\Patients\PatientService;
 use App\Services\V1\Patients\PhoneVerificationService;
 use App\Services\V1\QrPoster\QrScanService;
 use App\Services\V1\WaitingList\WaitingListService;
+use App\Support\BookingDevice;
 use App\Support\NameKey;
 use App\Support\PhoneNumber;
 use App\Support\VerifiedPhoneSession;
@@ -913,6 +914,7 @@ class PatientBookingService
                 // Read from this browser's session, never from the page.
                 referral: $this->qrScans->referralFor($clinic),
                 newPatient: $patient === null,
+                deviceKey: app(BookingDevice::class)->key(),
             ),
             // No account behind a public page.
             actor: null,

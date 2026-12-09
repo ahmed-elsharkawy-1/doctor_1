@@ -112,7 +112,13 @@
                         · {{ $matchRecords[$match->id]->class->label() }} · {{ $matchRecords[$match->id]->summary() }}
                     @endisset
                 </div>
-                <div class="meta">{{ __('reliability.match.hint') }}</div>
+                <div class="meta">
+                    @if (in_array($match->id, $deviceMatchIds, true))
+                        {{ $match->name_key !== null && $match->name_key === $patient->name_key ? __('reliability.match.hint_both') : __('reliability.match.hint_device') }}
+                    @else
+                        {{ __('reliability.match.hint') }}
+                    @endif
+                </div>
             </div>
             @if ($canLink)
                 <div style="display:flex;gap:0.4rem">

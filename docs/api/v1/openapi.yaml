@@ -3506,8 +3506,19 @@ components:
               items: { $ref: "#/components/schemas/LinkedPatientFile" }
             possible_matches:
               type: array
-              description: Files on another number with the same full name, not yet decided. Decided on the web app's patient page for now.
-              items: { $ref: "#/components/schemas/LinkedPatientFile" }
+              description: |
+                Files on another number that may be the same patient, not yet
+                decided: the same full name, or booked online from the same
+                browser where one of the two files is banned or not committed.
+                Decided on the web app's patient page for now.
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/LinkedPatientFile" }
+                  - type: object
+                    properties:
+                      reasons:
+                        type: array
+                        items: { type: string, enum: [name, device] }
 
     LinkedPatientFile:
       type: object

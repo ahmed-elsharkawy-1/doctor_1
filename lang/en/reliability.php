@@ -56,12 +56,14 @@ return [
         'message_failed' => 'The reminder message failed',
         'blocked' => 'Blocked from online booking',
         'shared_phone_risky' => 'A new name on a number whose other patient is banned or not committed — call and confirm who is coming',
-        'possible_match' => 'The same name on another number — check the patient page',
+        'possible_match' => 'May be the same patient as a file on another number — check the patient page',
     ],
 
     'match' => [
         'title' => 'Possibly the same patient',
         'hint' => 'The same full name on another number. If it is one person, reliability, points and bans count across both files.',
+        'hint_device' => 'Booked from the same browser on another number, and one of the two files is banned or not committed. If it is the same person, class, points and ban count both files.',
+        'hint_both' => 'The same full name and the same browser on another number. If it is the same person, class, points and ban count both files.',
         'same' => 'Same patient',
         'not_same' => 'Not the same',
         'linked_ok' => 'Files linked: reliability, points and bans now count across both',
@@ -70,6 +72,6 @@ return [
         'linked_hint' => 'Each file keeps its number, code and visits; reliability, points and bans count across all of them.',
         'unlink' => 'Unlink',
         'unlink_confirm' => 'Unlink? Each file will count on its own again.',
-        'pill' => 'Name on another number',
+        'pill' => 'Duplicate file?',
     ],
 ];

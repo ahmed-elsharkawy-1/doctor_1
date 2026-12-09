@@ -105,6 +105,7 @@ class BookingService
                 // the caller decides (see BookingData::fromArray).
                 'source' => $data->source,
                 'referral' => $data->referral,
+                'device_key' => $data->deviceKey,
                 'arrived_at' => $startsInsideClinic ? $now : null,
                 'queue_entered_at' => $startsInsideClinic ? $now : null,
                 'notes' => $data->notes,

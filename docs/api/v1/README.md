@@ -981,8 +981,10 @@ before, and a booking they already have is kept.
   `reliability.linked_patients` are her files on other numbers the clinic
   said are her: the class, points, pauses and ban read them all, and a ban
   on any of them shows here as hers. `reliability.possible_matches` are
-  files with the same full name on another number, not yet decided (decided
-  on the web app's patient page for now).
+  files on another number that may be her, not yet decided (decided on the
+  web app's patient page for now). Each has `reasons`: `name` (the same full
+  name) and/or `device` (booked online from the same browser, where one of
+  the two files is banned or not committed).
 - **By hand:** the clinic can block anyone (`reason.value` is `manual`),
   whether the rule is on or not.
 - **Lifting:** the clinic allows them again. No-shows before that moment stop
