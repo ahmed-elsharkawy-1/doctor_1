@@ -60,6 +60,9 @@ final class BookingResult extends ServiceResult
             // Which door the booking came through. Informational: it drives a
             // badge and a filter, never a rule.
             'source' => Wire::enum($booking->source, $booking->source->label()),
+            // The booking this one shares its slot with (smart overbooking),
+            // set on the second of the two.
+            'shares_slot_with' => $booking->shares_slot_with,
             'patient' => $patient === null ? null : [
                 'id' => $patient->id,
                 'code' => $patient->code,

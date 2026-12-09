@@ -52,12 +52,15 @@ final class CallList
         $riskyPhone = $this->onRiskyPhone($clinic, $bookings->pluck('patient')->unique('id')
             ->filter(fn (Patient $patient): bool => $records[$patient->id]->class === PatientClass::NEW));
 
+        $partners = SharedSlots::partners($bookings);
+
         $rows = $bookings->map(fn (Booking $booking): CallListRow => $this->row(
             $booking,
             $records[$booking->patient_id],
             isset($matches[$booking->patient_id]),
             isset($blocked[$booking->patient_id]),
             isset($riskyPhone[$booking->patient_id]),
+            isset($partners[$booking->id]),
         ));
 
         $sections = array_fill_keys(self::SECTIONS, collect());
@@ -130,7 +133,7 @@ final class CallList
             ->all();
     }
 
-    private function row(Booking $booking, Reliability $record, bool $possibleMatch, bool $blocked, bool $riskyPhone): CallListRow
+    private function row(Booking $booking, Reliability $record, bool $possibleMatch, bool $blocked, bool $riskyPhone, bool $sharedSlot): CallListRow
     {
         $section = match (true) {
             $blocked, $riskyPhone, $record->class === PatientClass::NOT_COMMITTED => 'high',
@@ -157,6 +160,12 @@ final class CallList
 
         if ($riskyPhone) {
             $notes[] = 'shared_phone_risky';
+        }
+
+        // Two bookings on one slot (smart overbooking): a "no" from the
+        // risky one leaves the slot to the other.
+        if ($sharedSlot) {
+            $notes[] = 'shared_slot';
         }
 
         // The same full name on another number: the patient page asks.

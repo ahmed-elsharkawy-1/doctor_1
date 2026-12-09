@@ -45,7 +45,7 @@ final class SlotGuard
         ?int $ignoreBookingId = null,
         ?string $holdToken = null,
         ?Branch $branch = null,
-    ): void {
+    ): Slot {
         $availability = $this->slots->for(
             $clinic,
             $date,
@@ -70,7 +70,7 @@ final class SlotGuard
         foreach ($availability->slots as $slot) {
             if ($slot->startAt->equalTo($startAt)) {
                 if ($slot->isAvailable) {
-                    return;
+                    return $slot;
                 }
 
                 throw ApiException::make(

@@ -29,6 +29,7 @@
         ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.4vh; }
         .code { display: inline-block; font-size: .6em; color: var(--muted); margin-inline-end: .5em; white-space: nowrap; vertical-align: middle; }
         .now .name, li .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        li .and { color: var(--muted); margin-inline: .4em; }
         li { display: flex; gap: 1.5vw; align-items: center; font-size: clamp(24px, 5.4vmin, 56px); font-weight: 700; padding: 1vh 1vw; border-radius: 1vw; background: rgba(255,255,255,.04); }
         li .n { width: 2.2em; text-align: center; color: var(--accent); }
         .count { margin-top: 2vh; color: var(--muted); font-size: clamp(18px, 3.2vmin, 30px); }

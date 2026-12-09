@@ -198,6 +198,25 @@ class ClinicForm
                             'days' => config('clinic.self_booking.reliability.ban_window_days'),
                         ])),
 
+                    // Smart overbooking: a risky patient's slot takes a second
+                    // booking. Off until somebody decides this clinic gets it.
+                    Toggle::make('overbooking_enabled')
+                        ->label(__('filament.clinic.overbooking_enabled'))
+                        ->default(false)
+                        ->live()
+                        ->helperText(__('filament.clinic.overbooking_enabled_hint')),
+
+                    TextInput::make('overbooking_daily_cap')
+                        ->label(__('filament.clinic.overbooking_daily_cap'))
+                        ->numeric()
+                        ->minValue(1)
+                        ->maxValue(20)
+                        ->placeholder((string) config('clinic.self_booking.reliability.overbooking.daily_cap'))
+                        ->visible(fn ($get): bool => (bool) $get('overbooking_enabled'))
+                        ->helperText(fn (): string => __('filament.clinic.overbooking_daily_cap_hint', [
+                            'count' => config('clinic.self_booking.reliability.overbooking.daily_cap'),
+                        ])),
+
                     // The waiting list for a full day. Off until somebody
                     // decides this clinic gets it; the cap is "the count of
                     // patients on the day" and falls back to the platform
