@@ -568,6 +568,10 @@ return [
                 'pediatrics' => 6,
             ],
 
+            // The calls screen's "risky time windows": this many high-risk
+            // bookings in a row may leave the doctor waiting with nobody.
+            'risky_window_min_bookings' => 2,
+
             // Smart overbooking (Phase 5): how many slots a day may take a
             // second booking, when a clinic has it on and no number of its own.
             // About 3 no-shows a day plus late cancels never refilled.

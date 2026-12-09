@@ -8,6 +8,7 @@ use App\Models\Patient;
 use App\Services\V1\Reliability\CallList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Laravel\Sanctum\Sanctum;
 use Livewire\Livewire;
 use Tests\Concerns\InteractsWithClinic;
 use Tests\TestCase;
@@ -117,6 +118,58 @@ class CallsPageTest extends TestCase
         $this->assertSame([$calm->id], $sections['new']->pluck('booking.patient_id')->all());
         $this->assertNotContains('shared_phone_risky', $sections['new'][0]->notes);
         $this->assertNotSame($banned->id, $child->id);
+    }
+
+    public function test_high_risk_bookings_in_a_row_are_a_risky_window(): void
+    {
+        foreach (['عزه السيد حسن' => '17:00', 'هدى السيد حسن' => '17:20', 'منى السيد حسن' => '17:40'] as $name => $time) {
+            $patient = $this->patient($name);
+            $this->history($patient, 'noShow', '2026-11-20');
+            $this->tomorrowAt($patient, $time);
+        }
+        // A newcomer breaks the run: a lone risky booking after it is no window.
+        $this->tomorrowAt($this->patient('يارا طارق عبدالغفار'), '18:00');
+        $late = $this->patient('امل خالد محمد');
+        $this->history($late, 'noShow', '2026-11-20');
+        $this->tomorrowAt($late, '18:20');
+
+        $calls = app(CallList::class);
+        $windows = $calls->riskyWindows($calls->for($this->clinic, $this->clinic->firstBranch(), $this->tomorrow));
+
+        $this->assertCount(1, $windows);
+        $this->assertSame('17:00', $windows[0]['from']->format('H:i'));
+        $this->assertSame('18:00', $windows[0]['to']->format('H:i'));
+        $this->assertCount(3, $windows[0]['rows']);
+
+        Livewire::actingAs($this->secretary)->test(Calls::class)
+            ->assertSeeHtml('data-risky-windows');
+    }
+
+    public function test_the_app_gets_the_same_list(): void
+    {
+        $missed = $this->patient('عزه السيد حسن');
+        $this->history($missed, 'noShow', '2026-11-20');
+        $booking = $this->tomorrowAt($missed, '20:40');
+        $this->tomorrowAt($this->patient('يارا طارق عبدالغفار'), '18:10');
+
+        Sanctum::actingAs($this->secretary);
+
+        $this->getJson(route('api.v1.calls'))
+            ->assertOk()
+            ->assertJsonPath('data.date.value', '2026-12-08')
+            ->assertJsonPath('data.total', 2)
+            ->assertJsonPath('data.sections.0.key', 'high')
+            ->assertJsonPath('data.sections.0.rows.0.booking_id', $booking->id)
+            ->assertJsonPath('data.sections.0.rows.0.action.value', 'call_warn_no_show')
+            ->assertJsonPath('data.sections.0.rows.0.class.value', 'not_committed')
+            ->assertJsonPath('data.sections.2.key', 'new')
+            ->assertJsonPath('data.risky_windows', []);
+
+        $this->getJson(route('api.v1.calls', ['in' => 0]))
+            ->assertOk()
+            ->assertJsonPath('data.date.value', '2026-12-07');
+
+        $this->getJson(route('api.v1.calls', ['in' => 5]))->assertStatus(422);
     }
 
     public function test_the_page_shows_tomorrow_by_default(): void

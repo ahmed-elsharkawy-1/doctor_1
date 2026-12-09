@@ -128,5 +128,21 @@
                 </div>
             @endif
         @endforeach
+
+        @if ($windows !== [])
+            <h2 class="section">{{ __('reliability.calls.windows_title') }}</h2>
+            <p class="meta" style="margin:0 0 0.5rem">{{ __('reliability.calls.windows_lead') }}</p>
+            <div class="rows" data-risky-windows>
+                @foreach ($windows as $window)
+                    <div class="card row is-high">
+                        <header>
+                            <span class="name">{{ $clock($window['from']) }} – {{ $clock($window['to']) }}</span>
+                            <span class="meta">{{ trans_choice('reliability.calls.windows_count', count($window['rows'])) }}</span>
+                        </header>
+                        <div class="meta">{{ collect($window['rows'])->map(fn ($row) => $row->booking->patient?->name)->implode(' · ') }}</div>
+                    </div>
+                @endforeach
+            </div>
+        @endif
     @endif
 </div>

@@ -34,6 +34,10 @@ return [
             'new' => 'New — confirmation call',
             'committed' => 'Committed',
         ],
+        'loaded' => 'Call list loaded',
+        'windows_title' => 'Times the doctor may be left waiting',
+        'windows_lead' => 'Bookings in a row, all on the high-risk list: if they do not come, the doctor waits with nobody to see. These matter most for calls and the waiting list.',
+        'windows_count' => '{1} one booking|{2} two bookings in a row|[3,*] :count bookings in a row',
         'tally' => [
             'total' => 'Bookings',
             'high' => 'Not committed',
