@@ -33,11 +33,13 @@ class Calls extends ClinicComponent
         $this->requireAbility('queue.manage');
 
         $date = $this->clinic()->currentDay()->addDays($this->in);
-        $sections = app(CallList::class)->for($this->clinic(), $this->branch(), $date);
+        $calls = app(CallList::class);
+        $sections = $calls->for($this->clinic(), $this->branch(), $date);
 
         return view('livewire.app.calls', [
             'date' => $date,
             'sections' => $sections,
+            'windows' => $calls->riskyWindows($sections),
             'total' => array_sum(array_map('count', $sections)),
         ])->title(__('reliability.calls.title'));
     }

@@ -685,6 +685,21 @@ Changing the phone moves the booking to a different patient.
 ---
 
 
+### `GET /calls`
+
+The confirmation calls for a day (`queue.manage`): `?in=0` today, `1`
+tomorrow (default), `2` the day after, at the app's branch. The same list
+as the web calls screen.
+
+- `sections`: `high`, `watch`, `new`, `committed`, in that order, each with
+  a translated `title` and its `rows`. A row has `booking_id`, `start_time`,
+  `visit_type`, `patient` (with the full `phone` for the call button),
+  `class`, `summary`, `action` (`{value, display}` or null) and `notes`
+  (each `{value, display}`).
+- `risky_windows`: runs of two or more high-risk bookings in a row, with
+  `from`, `to` and their `booking_ids`: times the doctor may be left
+  waiting with nobody to see.
+
 ### Smart overbooking
 
 When a clinic has it on, a slot held by a likely no-show (a patient who is

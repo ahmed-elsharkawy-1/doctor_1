@@ -664,6 +664,28 @@ paths:
         "409": { description: "`TEAM_MEMBER_IS_OWNER`" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /calls:
+    get:
+      tags: [Status]
+      summary: The confirmation calls for a day, riskiest first
+      description: |
+        Booking reliability. Every booking still to come at the app's branch
+        on today (`in=0`), tomorrow (`in=1`, the default) or the day after
+        (`in=2`), in four sections: `high` (not committed or banned),
+        `watch` (committed, missed before), `new` (nothing on record) and
+        `committed`. Each row has the patient's `class`, a `summary`, the
+        `action` to take (null when there is nothing to do) and `notes`
+        (`check_visit_type`, `message_failed`, `blocked`, `possible_match`,
+        `shared_phone_risky`, `shared_slot`). `risky_windows` are runs of
+        two or more high-risk bookings in a row: times the doctor may be
+        left waiting. The same list as the web app's calls screen. Needs
+        `queue.manage`.
+      operationId: listCalls
+      parameters:
+        - { name: in, in: query, schema: { type: integer, minimum: 0, maximum: 2, default: 1 } }
+      responses:
+        "200": { description: OK }
+        "422": { description: "`in` outside 0–2" }
   /emergency/branches:
     get:
       tags: [Emergency]

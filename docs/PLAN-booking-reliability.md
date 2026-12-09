@@ -159,10 +159,12 @@ Verified when: a risky slot shows as free (public page and secretary), the secon
 | TV and "ahead" count (5) | A pair is one position: one TV row with both names; neither is ahead of the other | Decided 2026-12-09, as the spec |
 | Risky host (5) | Not committed, banned, or a possible match, read when availability is asked | Same signals as the calls screen; computed on read like the rest |
 | Pair record (5) | `bookings.shares_slot_with` on the second booking | Needed for one position and for counting collisions; a cancelled host leaves the second alone |
+| Risky time windows (6) | Two or more bookings in a row (by time), all in «high»; shown at the end of the calls screen and in the API (`risky_window_min_bookings`, default 2) | Built after Phase 5 on "continue"; the report's own rule was not written down, so this is the simplest reading of "the doctor may wait with nobody to see" |
+| Call list on the mobile app (6) | `GET /calls?in=0..2` at the app's branch, `queue.manage`, the same rows, actions, notes and windows as the web screen | One source (CallList) for both |
 | Legacy API fields | `counted_no_shows`, `threshold`, `window_days` kept; `points`, `points_threshold`, `paused_until` added | Older app builds keep working |
 
 ## Not yet specified
-- Later: the report's "risky time windows" (when the doctor may wait with nobody to see) and a call-list endpoint for the mobile app.
+- Nothing open. The gates (dismissed flags, collisions) are measured after rollout.
 
 ## Always / Never
 - Always: the secretary can book anyone by hand; detection never blocks a booking; every rule behind a per-clinic switch.
@@ -178,3 +180,4 @@ Verified when: a risky slot shows as free (public page and secretary), the secon
 | 3b Several patients on one phone | built, tests green; PR stacked on Phase 3a |
 | 4 Detection | built, tests green; PR stacked on Phase 3b. Gate (under 1 in 3 flags dismissed) measured after rollout |
 | 5 Smart overbooking | built, tests green; PR stacked on Phase 4. Off per clinic until switched on; gate (under 1 collision a week) measured after rollout |
+| 6 Risky windows + call list API | built, tests green; PR stacked on Phase 5 |

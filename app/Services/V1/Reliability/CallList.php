@@ -81,6 +81,46 @@ final class CallList
     }
 
     /**
+     * Stretches of the day where the doctor may wait with nobody to see: two
+     * or more bookings in a row, by time, all on the high-risk list. The
+     * Tuesday report closes with these, so the secretary knows where a call,
+     * the waiting list or a shared slot matters most.
+     *
+     * @param  array<string, Collection<int, CallListRow>>  $sections  from for()
+     * @return list<array{from: Carbon, to: Carbon, rows: list<CallListRow>}>
+     */
+    public function riskyWindows(array $sections): array
+    {
+        $min = (int) config('clinic.self_booking.reliability.risky_window_min_bookings');
+        $rows = collect($sections)->flatten(1)
+            ->sortBy(fn (CallListRow $row): string => $row->booking->start_at?->format('Y-m-d H:i:s').'|'.str_pad((string) $row->booking->id, 12, '0', STR_PAD_LEFT))
+            ->values();
+
+        $windows = [];
+        $run = [];
+
+        foreach ([...$rows, null] as $row) {
+            if ($row !== null && $row->section === 'high') {
+                $run[] = $row;
+
+                continue;
+            }
+
+            if (count($run) >= $min) {
+                $windows[] = [
+                    'from' => $run[0]->booking->start_at,
+                    'to' => collect($run)->max(fn (CallListRow $each) => $each->booking->end_at),
+                    'rows' => $run,
+                ];
+            }
+
+            $run = [];
+        }
+
+        return $windows;
+    }
+
+    /**
      * Who is banned from online booking, on her own file or a linked one.
      *
      * @param  Collection<int, int>  $patientIds
