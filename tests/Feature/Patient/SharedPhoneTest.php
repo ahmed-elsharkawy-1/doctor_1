@@ -189,6 +189,41 @@ class SharedPhoneTest extends TestCase
             ->assertJsonPath('error.code', ApiErrorCode::PHONE_FULL->value);
     }
 
+    /*
+     * Several patients on the number and none of them named: the API asks
+     * rather than booking (and maybe renaming) the newest. An older app build
+     * never sends `new_patient`, so this used to land on the wrong file.
+     */
+    public function test_the_api_refuses_a_name_that_is_none_of_several_on_the_number(): void
+    {
+        Sanctum::actingAs($this->owner);
+        $mother = $this->onPhone('منى أحمد علي');
+        $child = $this->onPhone('يوسف محمد حسن');
+
+        $this->postJson(route('api.v1.bookings.store'), $this->bookingPayload([
+            'patient_name' => 'سارة محمد حسن',
+            'update_patient_name' => true,
+        ]))
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', ApiErrorCode::PATIENT_NOT_CHOSEN->value)
+            ->assertJsonPath('error.details.patients.0.id', $mother->id)
+            ->assertJsonPath('error.details.patients.1.id', $child->id);
+
+        $this->assertSame(0, $this->clinic->bookings()->count());
+        $this->assertSame('يوسف محمد حسن', $child->fresh()->name);
+    }
+
+    public function test_the_api_books_the_named_one_of_several_on_the_number(): void
+    {
+        Sanctum::actingAs($this->owner);
+        $this->onPhone('منى أحمد علي');
+        $child = $this->onPhone('يوسف محمد حسن');
+
+        $this->postJson(route('api.v1.bookings.store'), $this->bookingPayload(['patient_name' => 'يوسف محمد حسن']))
+            ->assertCreated()
+            ->assertJsonPath('data.patient.id', $child->id);
+    }
+
     public function test_a_profile_edit_still_refuses_a_number_someone_else_has(): void
     {
         $this->onPhone('منى أحمد علي');

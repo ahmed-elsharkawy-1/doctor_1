@@ -6,6 +6,7 @@ use App\Enums\BookingStatus;
 use App\Enums\DayOfWeek;
 use App\Livewire\App\NewBooking;
 use App\Models\Booking;
+use App\Models\Branch;
 use App\Models\Patient;
 use App\Models\QueueDisplay;
 use App\Models\VisitType;
@@ -15,6 +16,7 @@ use App\Services\V1\Displays\QueueDisplayService;
 use App\Services\V1\Patients\OnlineBookingService;
 use App\Services\V1\Queue\QueuePositionService;
 use App\Services\V1\Reliability\CallList;
+use App\Services\V1\Reliability\SharedSlots;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
@@ -176,6 +178,45 @@ class OverbookingTest extends TestCase
         $this->assertFalse($this->slot('11:00')->isAvailable);
     }
 
+    /** The cap is the day's: a pair already seen still used its place. */
+    public function test_a_pair_already_seen_still_counts_towards_the_cap(): void
+    {
+        $this->clinic->update(['overbooking_daily_cap' => 1]);
+        $host = $this->bookAt($this->risky('عزه السيد حسن'), '10:00', ['status' => BookingStatus::DONE]);
+        $this->bookAt($this->newcomer(), '10:00', ['status' => BookingStatus::DONE, 'shares_slot_with' => $host->id]);
+        $this->bookAt($this->risky('هدى السيد حسن'), '11:00');
+
+        $this->assertFalse($this->slot('11:00')->isAvailable);
+    }
+
+    public function test_a_cancelled_pair_gives_its_place_back(): void
+    {
+        $this->clinic->update(['overbooking_daily_cap' => 1]);
+        $host = $this->bookAt($this->risky('عزه السيد حسن'), '10:00', ['status' => BookingStatus::DONE]);
+        $this->bookAt($this->newcomer(), '10:00', ['status' => BookingStatus::CANCELLED, 'shares_slot_with' => $host->id]);
+        $this->bookAt($this->risky('هدى السيد حسن'), '11:00');
+
+        $this->assertTrue($this->slot('11:00')->isAvailable);
+    }
+
+    /** Two branches run side by side: a pair at one is no neighbour at the other. */
+    public function test_a_pair_at_another_branch_is_no_neighbour(): void
+    {
+        $other = Branch::factory()->create(['clinic_id' => $this->clinic->id]);
+        $schedule = $other->scheduleFor(DayOfWeek::THURSDAY)
+            ?? $other->schedules()->create(['clinic_id' => $this->clinic->id, 'day_of_week' => DayOfWeek::THURSDAY->value]);
+        $schedule->update(['is_open' => true]);
+        $schedule->periods()->create(['start_time' => '14:00', 'end_time' => '18:00']);
+
+        $host = $this->bookAt($this->risky('عزه السيد حسن'), '12:40');
+        $this->bookAt($this->newcomer(), '12:40', ['shares_slot_with' => $host->id]);
+        $there = $this->bookAt($this->risky('هدى السيد حسن'), '16:00', ['branch_id' => $other->id]);
+
+        $open = app(SharedSlots::class)->openFor($this->clinic->fresh(), Carbon::parse(self::DAY, 'Africa/Cairo'), $other);
+
+        $this->assertSame([self::DAY.' 16:00:00' => $there->id], $open);
+    }
+
     public function test_a_banned_patients_slot_opens(): void
     {
         $banned = $this->newcomer('عزه السيد حسن');
@@ -222,6 +263,18 @@ class OverbookingTest extends TestCase
         $this->assertSame(0, $positions->for($host)->ahead);
         $this->assertSame(0, $positions->for($second)->ahead);
         $this->assertSame(1, $positions->for($after)->ahead);
+        $this->assertSame(2, $positions->for($after)->total);
+    }
+
+    public function test_a_pair_stays_one_place_while_one_of_them_is_with_the_doctor(): void
+    {
+        $host = $this->bookAt($this->risky(), '10:00', ['status' => BookingStatus::WITH_DOCTOR]);
+        $second = $this->bookAt($this->newcomer(), '10:00', ['status' => BookingStatus::ARRIVED, 'shares_slot_with' => $host->id]);
+        $after = $this->bookAt($this->newcomer('نادية محمد حسن'), '10:20');
+
+        $positions = app(QueuePositionService::class);
+
+        $this->assertSame(2, $positions->for($second)->total);
         $this->assertSame(2, $positions->for($after)->total);
     }
 

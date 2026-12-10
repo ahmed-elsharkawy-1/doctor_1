@@ -421,6 +421,65 @@ class ReminderReplyTest extends TestCase
         $this->assertSame(PatientResponse::CONFIRMED, $this->booking->fresh()->patient_response);
     }
 
+    /**
+     * A sibling on the same number with its own reminder and visit to come.
+     * The newest reminder is the sibling's, so a guess would cancel it.
+     */
+    private function siblingWithAReminder(): Booking
+    {
+        $sibling = Booking::factory()
+            ->forClinic($this->clinic)
+            ->at(Carbon::parse(self::DAY.' 16:00', 'Africa/Cairo'))
+            ->create();
+        $sibling->patient->update(['phone' => '+201012345678']);
+
+        OutboundMessage::create([
+            'clinic_id' => $this->clinic->id,
+            'patient_id' => $sibling->patient_id,
+            'booking_id' => $sibling->id,
+            'template_key' => WhatsAppMessagingService::DAILY_REMINDER_KEY,
+            'type' => 'template',
+            'rendered_body' => 'reminder',
+            'status' => 'sent',
+            'provider_message_id' => 'wamid.SIBLING',
+        ]);
+
+        return $sibling;
+    }
+
+    public function test_an_unquoted_cancel_on_a_number_with_several_patients_changes_nothing_and_asks(): void
+    {
+        $sibling = $this->siblingWithAReminder();
+
+        $this->reply($this->button('cancel_booking', 'إلغاء الحجز', context: null))->assertOk();
+
+        $this->assertSame(BookingStatus::BOOKED, $sibling->fresh()->status);
+        $this->assertSame(BookingStatus::BOOKED, $this->booking->fresh()->status);
+        $this->assertNull($sibling->fresh()->patient_response);
+        $this->assertCount(1, $this->sender->texts);
+        $this->assertStringContainsString('أكتر من حجز', $this->sender->texts[0]['body']);
+    }
+
+    public function test_a_quoted_cancel_on_a_shared_number_cancels_the_visit_it_quotes(): void
+    {
+        $sibling = $this->siblingWithAReminder();
+
+        $this->reply($this->button('cancel_booking', 'إلغاء الحجز'))->assertOk();
+
+        $this->assertSame(BookingStatus::CANCELLED, $this->booking->fresh()->status);
+        $this->assertSame(BookingStatus::BOOKED, $sibling->fresh()->status);
+    }
+
+    public function test_an_unquoted_reply_is_still_understood_once_the_sibling_is_seen(): void
+    {
+        $sibling = $this->siblingWithAReminder();
+        $sibling->update(['status' => BookingStatus::DONE]);
+
+        $this->reply($this->button('confirm_attendance', 'تأكيد الحضور', context: null))->assertOk();
+
+        $this->assertSame(PatientResponse::CONFIRMED, $this->booking->fresh()->patient_response);
+    }
+
     public function test_an_unsigned_reply_changes_nothing(): void
     {
         $this->reply($this->button('cancel_booking', 'إلغاء الحجز'), secret: null)->assertForbidden();

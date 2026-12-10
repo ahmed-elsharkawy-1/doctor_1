@@ -1298,10 +1298,17 @@ paths:
           description: |
             `SLOT_UNAVAILABLE`, `SLOT_OUTSIDE_WORKING_HOURS`,
             `CLINIC_CLOSED_THAT_DAY` or `SLOT_OUTSIDE_WINDOW`.
+            `PATIENT_NOT_CHOSEN` when several patients share the number and
+            `patient_name` is none of them (no `new_patient`):
+            `error.details.patients` lists them.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
-        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "422":
+          description: "`VALIDATION_FAILED`, or `PHONE_FULL` when `new_patient` would go over the number's limit."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
   /bookings/{booking}:
     parameters:
@@ -3062,8 +3069,11 @@ components:
             Book somebody not yet on file on a number that already has
             patients (a child on the mother's phone): a new file under
             `patient_name`. Without it a known number books the patient whose
-            name matches, or else the newest one. `PHONE_FULL` (422) when the
-            number already holds as many patients as the clinic allows.
+            name matches; with several on the number and none named, the
+            booking is refused with `PATIENT_NOT_CHOSEN` (409, listing them in
+            `error.details.patients`). One patient on the number is booked
+            whatever the name. `PHONE_FULL` (422) when the number already holds
+            as many patients as the clinic allows.
         visit_type_id: { type: integer, example: 1 }
         date: { type: string, format: date, example: "2026-08-08" }
         booking_kind:

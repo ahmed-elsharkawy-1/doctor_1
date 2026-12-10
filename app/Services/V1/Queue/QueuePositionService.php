@@ -120,7 +120,9 @@ class QueuePositionService
             ->unique(fn (Booking $each): int => min($each->id, $partners[$each->id] ?? $each->id))
             ->count();
 
-        $total = $places($line) + 1 + $withDoctor->count();
+        // A pair is one place wherever its two are: one waiting while the
+        // other is in the room is still the same place.
+        $total = $places($line->concat($withDoctor)->push($booking));
         $emergencies = $line->where('booking_kind', BookingKind::EMERGENCY)->count()
             + $withDoctor->where('booking_kind', BookingKind::EMERGENCY)->count()
             + ($booking->booking_kind === BookingKind::EMERGENCY ? 1 : 0);

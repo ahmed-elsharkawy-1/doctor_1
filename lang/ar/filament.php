@@ -204,6 +204,7 @@ return [
             'appointment_reminder_confirmed' => 'رد: تأكيد الحضور',
             'appointment_reminder_cancelled' => 'رد: إلغاء الحجز',
             'appointment_reminder_cancel_refused' => 'رد: الإلغاء مرفوض',
+            'appointment_reminder_which' => 'رد: أنهي حجز؟',
             'appointment_delayed' => 'إشعار تأخير',
             'appointment_earlier' => 'موعد أبكر',
             'day_cancelled' => 'إلغاء اليوم',

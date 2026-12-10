@@ -114,6 +114,31 @@ class SystemSettingsTest extends TestCase
     }
 
     /** The public site shows a contact saved on the page. */
+    /*
+     * The no-show block's settings became the ban's. What a super admin
+     * chose is kept: 3 no-shows become 6 points, the window stays 14 days.
+     */
+    public function test_saved_no_show_block_settings_carry_over_to_the_ban(): void
+    {
+        SystemSetting::query()->insert([
+            ['key' => 'self_booking.no_show_block.threshold', 'value' => json_encode(3), 'created_at' => now(), 'updated_at' => now()],
+            ['key' => 'self_booking.no_show_block.window_days', 'value' => json_encode(14), 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $migration = require database_path('migrations/2026_12_10_100000_carry_no_show_block_settings_to_reliability.php');
+        $migration->up();
+        $this->settings()->apply();
+
+        $this->assertSame(6, config('clinic.self_booking.reliability.ban_points'));
+        $this->assertSame(14, config('clinic.self_booking.reliability.ban_window_days'));
+        $this->assertFalse(SystemSetting::query()->where('key', 'like', 'self_booking.no_show_block.%')->exists());
+
+        $migration->down();
+
+        $this->assertSame(3, SystemSetting::query()->find('self_booking.no_show_block.threshold')->value);
+        $this->assertSame(14, SystemSetting::query()->find('self_booking.no_show_block.window_days')->value);
+    }
+
     public function test_the_public_site_shows_a_saved_contact(): void
     {
         $this->settings()->set('site.email', 'hello@elayadah.test');

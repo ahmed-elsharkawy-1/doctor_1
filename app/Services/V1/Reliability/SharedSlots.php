@@ -22,10 +22,11 @@ use Illuminate\Support\Collection;
  *
  *  - it is not one of the first slots of its period (skip_first_slots): a
  *    pair there makes the whole evening late if both come;
- *  - the booking before it and the one after it are not shared, so two
- *    pairs never sit side by side;
- *  - the day has not reached the clinic's cap. Pairs already booked count
- *    first, then the earliest risky slots take what is left.
+ *  - the booking before it and the one after it at the same branch are not
+ *    shared, so two pairs never sit side by side;
+ *  - the day has not reached the clinic's cap. Every pair booked that day
+ *    counts, seen or not (only a cancelled one gives its place back), then
+ *    the earliest risky slots take what is left.
  *
  * A pair is the second booking pointing at the first (`shares_slot_with`)
  * on the same start. If the first is cancelled or moved, the second simply
@@ -108,6 +109,14 @@ final class SharedSlots
             return [];
         }
 
+        // The cap is the day's: a pair already seen (or missed) still used
+        // one of its places.
+        $used = $this->pairsBooked($clinic, $date, $ignoreBookingId);
+
+        if ($used >= $cap) {
+            return [];
+        }
+
         $partners = self::partners($bookings);
 
         // One place per pair: the second of a pair is not a place of its own.
@@ -123,8 +132,21 @@ final class SharedSlots
             }
         }
 
-        if (count($shared) >= $cap) {
-            return [];
+        // Each place's neighbours in the line of its own branch: two branches
+        // run side by side, and a booking at the other is no neighbour.
+        $previous = [];
+        $next = [];
+        $last = [];
+
+        foreach ($places as $index => $booking) {
+            $branchId = (int) $booking->branch_id;
+
+            if (isset($last[$branchId])) {
+                $previous[$index] = $last[$branchId];
+                $next[$last[$branchId]] = $index;
+            }
+
+            $last[$branchId] = $index;
         }
 
         $risky = $this->risky($clinic, $places->reject(fn (Booking $booking, int $index): bool => isset($shared[$index])));
@@ -135,12 +157,12 @@ final class SharedSlots
         $open = [];
 
         foreach ($places as $index => $booking) {
-            if (count($shared) >= $cap) {
+            if ($used + count($open) >= $cap) {
                 break;
             }
 
             if (isset($shared[$index]) || ! isset($risky[$booking->id])
-                || isset($shared[$index - 1]) || isset($shared[$index + 1])) {
+                || isset($shared[$previous[$index] ?? -1]) || isset($shared[$next[$index] ?? -1])) {
                 continue;
             }
 
@@ -165,6 +187,29 @@ final class SharedSlots
         }
 
         return $open;
+    }
+
+    /**
+     * Pairs booked on this day, whatever has happened to them since: the
+     * second booking points at the first on the same start, and neither was
+     * cancelled.
+     */
+    private function pairsBooked(Clinic $clinic, Carbon $date, ?int $ignoreBookingId): int
+    {
+        $day = $clinic->bookings()
+            ->onDate($date->toDateString())
+            ->where('status', '!=', BookingStatus::CANCELLED)
+            ->when($ignoreBookingId !== null, fn ($query) => $query->whereKeyNot($ignoreBookingId))
+            ->get(['id', 'start_at', 'shares_slot_with'])
+            ->keyBy('id');
+
+        return $day
+            ->filter(function (Booking $booking) use ($day): bool {
+                $host = $booking->shares_slot_with === null ? null : $day->get($booking->shares_slot_with);
+
+                return $host !== null && self::sameStart($host, $booking);
+            })
+            ->count();
     }
 
     /**

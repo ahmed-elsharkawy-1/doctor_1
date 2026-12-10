@@ -204,6 +204,7 @@ return [
             'appointment_reminder_confirmed' => 'Reply: attendance confirmed',
             'appointment_reminder_cancelled' => 'Reply: booking cancelled',
             'appointment_reminder_cancel_refused' => 'Reply: cancel refused',
+            'appointment_reminder_which' => 'Reply: which booking?',
             'appointment_delayed' => 'Delay notice',
             'appointment_earlier' => 'Earlier appointment',
             'day_cancelled' => 'Day cancelled',

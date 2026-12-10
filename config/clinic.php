@@ -549,8 +549,10 @@ return [
             // patient until the clinic lifts it, or until she comes to
             // `lift_after_attended` visits in a row booked by the clinic.
             // Two no-shows still reach it, as the old rule did.
-            'ban_points' => (int) env('CLINIC_BAN_POINTS', 4),
-            'ban_window_days' => (int) env('CLINIC_BAN_WINDOW_DAYS', 60),
+            // The old no-show rule's variables still count where a server
+            // set them: N no-shows are N × 2 points.
+            'ban_points' => (int) env('CLINIC_BAN_POINTS', env('CLINIC_NO_SHOW_BLOCK_COUNT') !== null ? 2 * (int) env('CLINIC_NO_SHOW_BLOCK_COUNT') : 4),
+            'ban_window_days' => (int) env('CLINIC_BAN_WINDOW_DAYS', env('CLINIC_NO_SHOW_BLOCK_DAYS', 60)),
             'lift_after_attended' => 2,
 
             // The class is read from this many of her last counted bookings.

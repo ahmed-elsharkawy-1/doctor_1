@@ -60,6 +60,34 @@ class PatientService
             ?? $patients->sortByDesc('id')->first();
     }
 
+    /**
+     * The patient a booking under this name and number is for. One patient on
+     * the number is that patient, whatever the name (a typo, or a name to
+     * correct with `update_patient_name`). Several and none of them named:
+     * refused rather than guessed, so the caller picks one or says this is
+     * somebody new (`new_patient`).
+     */
+    private function knownAt(Clinic $clinic, PhoneNumber $phone, string $name): ?Patient
+    {
+        $onPhone = $this->atPhone($clinic, $phone);
+        $named = $onPhone->first(fn (Patient $patient): bool => NameKey::same($patient->name, $name));
+
+        if ($named !== null || $onPhone->count() < 2) {
+            return $named ?? $onPhone->first();
+        }
+
+        throw ApiException::make(
+            ApiErrorCode::PATIENT_NOT_CHOSEN,
+            __('patient.not_chosen'),
+            details: ['patients' => $onPhone->map(fn (Patient $patient): array => [
+                'id' => $patient->id,
+                'code' => $patient->code,
+                'name' => $patient->name,
+            ])->values()->all()],
+            http: 409,
+        );
+    }
+
     /** How many patients one phone may hold at this clinic. */
     public function perPhoneCap(Clinic $clinic): int
     {
@@ -168,7 +196,7 @@ class PatientService
         bool $updateName = false,
         bool $newPatient = false,
     ): Patient {
-        $patient = $newPatient ? null : $this->findByPhone($clinic, $phone, $name);
+        $patient = $newPatient ? null : $this->knownAt($clinic, $phone, $name);
 
         if ($patient === null) {
             return $this->createAtPhone($clinic, $name, $phone, $age, $whatsappOptIn);

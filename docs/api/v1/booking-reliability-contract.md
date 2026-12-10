@@ -23,7 +23,7 @@ that it has not seen before:
 | 1 | `GET /calls` | The confirmation calls for a day, riskiest first | **New endpoint** |
 | 2 | `POST /patients/lookup` | `patients[]`, `phone_full` | New fields |
 | 3 | `POST /bookings` | `new_patient` (request) | New optional field |
-| 4 | `POST /bookings` | `PHONE_FULL` (422) | New error |
+| 4 | `POST /bookings`, `POST /waiting-list` | `PHONE_FULL` (422), `PATIENT_NOT_CHOSEN` (409) | New errors |
 | 5 | `GET /slots` | `slots[].shared` | New field |
 | 6 | Every booking (`BookingCard`) | `shares_slot_with` | New field |
 | 7 | `POST /bookings/{id}/cancel` | `reason: clinic` accepted | New enum value |
@@ -183,18 +183,22 @@ one (book with that name), or choose «شخص جديد على نفس الرقم�
 | `new_patient` | bool | `false` | Create a new file under `patient_name` on a number that already has patients |
 
 Without it, a known number books the patient whose name matches
-`patient_name`, or else the newest one (as before). With it, a name that is
-already on the number still books that file, so a double tap never makes a
-duplicate.
+`patient_name`. With one patient on the number, a differing name still books
+that patient (a typo, or a correction with `update_patient_name`), as before.
+With **several** patients on the number and none of them named, the booking
+is refused with `PATIENT_NOT_CHOSEN` rather than guessed. With `new_patient`,
+a name already on the number still books that file, so a double tap never
+makes a duplicate.
 
-### New error
+### New errors
 
 | Code | HTTP | When |
 |---|---|---|
-| `PHONE_FULL` | 422 | `POST /bookings` would add a new patient to a number that already holds the maximum (`new_patient: true` with a name not already on the number) |
+| `PHONE_FULL` | 422 | `new_patient: true` with a name not on a number that already holds the maximum |
+| `PATIENT_NOT_CHOSEN` | 409 | Several patients on the number, `patient_name` is none of them, and no `new_patient`. `error.details.patients` lists them (`{id, code, name}`): let the secretary pick one, or send `new_patient: true` |
 
-`PATIENT_NOT_CHOSEN` (409) also exists, but only the public web booking page
-raises it. The staff API never returns it.
+Both apply to `POST /bookings` and to the staff `POST /waiting-list` (which
+takes the same name and phone).
 
 ---
 
@@ -317,7 +321,7 @@ The `reliability` block is returned whether or not `rule_enabled` is on.
 | Code | HTTP | Raised by the staff API |
 |---|---|---|
 | `PHONE_FULL` | 422 | Yes |
-| `PATIENT_NOT_CHOSEN` | 409 | No (public web page only) |
+| `PATIENT_NOT_CHOSEN` | 409 | Yes: `POST /bookings`, `POST /waiting-list`. The public web page raises it too |
 
 ## 8. Not in the API (web only, for now)
 

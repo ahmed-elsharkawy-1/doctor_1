@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\SelfBooking;
 
+use App\Enums\ApiErrorCode;
 use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
 use App\Enums\DayOfWeek;
+use App\Enums\OnlineBookingBlockReason;
+use App\Exceptions\ApiException;
 use App\Livewire\Patient\BookVisit;
 use App\Models\Booking;
 use App\Models\OutboundMessage;
@@ -13,6 +16,7 @@ use App\Models\SlotHold;
 use App\Models\VisitType;
 use App\Services\Messaging\OtpSender;
 use App\Services\Messaging\ZadxOtpSender;
+use App\Services\V1\Booking\BookingService;
 use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Booking\Slot;
 use App\Services\V1\Booking\SlotAvailabilityService;
@@ -1285,6 +1289,68 @@ class PatientBookingFlowTest extends TestCase
             ->call('choosePatient', $stranger->id)
             ->assertSet('failed', true)
             ->assertViewHas('stage', 'who');
+    }
+
+    /*
+     * "Somebody new" under a name already on the number lands on that file
+     * (createAtPhone hands it back), so the file's ban must still apply. The
+     * name is the page's own field: it can be put back after the choice.
+     */
+    public function test_someone_new_under_a_banned_patients_name_is_still_refused(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+        $mother->forceFill([
+            'online_booking_blocked_at' => Carbon::parse('2026-09-01 07:00'),
+            'online_booking_block_reason' => OnlineBookingBlockReason::POINTS,
+        ])->save();
+
+        $this->verified()
+            ->call('chooseNewPatient')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->set('name', 'منى احمد علي')
+            ->assertViewHas('stage', 'blocked')
+            ->call('confirm')
+            ->assertSet('failed', true);
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_someone_new_under_a_name_with_a_visit_to_come_is_refused(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+        Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse(self::DAY.' 12:00', $this->clinic->timezone))
+            ->create(['patient_id' => $mother->id]);
+
+        $this->verified()
+            ->call('chooseNewPatient')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->set('name', $mother->name)
+            ->call('confirm')
+            ->assertSet('failed', true);
+
+        $this->assertSame(1, Booking::count());
+    }
+
+    /** A booking that is refused at the last step consents to nothing. */
+    public function test_a_refused_booking_does_not_record_whatsapp_consent(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+        $mother->forceFill(['whatsapp_opt_in_at' => null])->save();
+
+        $this->partialMock(BookingService::class, function ($mock): void {
+            $mock->shouldReceive('create')->andThrow(
+                ApiException::make(ApiErrorCode::SLOT_UNAVAILABLE, 'taken', http: 409),
+            );
+        });
+
+        $this->verified()
+            ->call('choosePatient', $mother->id)
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', true);
+
+        $this->assertNull($mother->fresh()->whatsapp_opt_in_at);
     }
 
     private function verified(): Testable

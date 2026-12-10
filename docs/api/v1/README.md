@@ -619,9 +619,12 @@ Emergency queue booking, matching the "هل هذا حجز طارىء؟" screen:
 
 - The patient is created if the phone is new, and reused if it is known — the
   ID code is generated once and never changes. On a number with several
-  patients, the one whose name matches `patient_name` is booked, or else the
-  newest. `new_patient: true` books somebody new on a known number instead
-  (see `POST /patients/lookup`); `PHONE_FULL` (422) when the number is full.
+  patients, the one whose name matches `patient_name` is booked; when none
+  matches, `PATIENT_NOT_CHOSEN` (409, with `error.details.patients`) asks
+  which, rather than guessing. `new_patient: true` books somebody new on a
+  known number instead (see `POST /patients/lookup`); `PHONE_FULL` (422) when
+  the number is full. One patient on the number is booked whatever the name,
+  as before.
 - `update_patient_name: true` replaces the stored name. Without it a differing
   name is ignored, so a typo cannot quietly rewrite the record.
 - `booking_kind` defaults to `normal`. Normal bookings require `start_time`.
