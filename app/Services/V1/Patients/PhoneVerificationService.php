@@ -119,9 +119,12 @@ class PhoneVerificationService
      * credit and retires the one they are reading. An explicit resend — the
      * way out of a message that never arrived — uses {@see request()} instead.
      *
+     * A code that went on another channel than the one the patient now
+     * picked is not reused: they are watching the other app for it.
+     *
      * `wasRecentlyCreated` on the result says which happened.
      */
-    public function requestOrReuse(Clinic $clinic, string $phone, ?string $ip = null): PhoneVerification
+    public function requestOrReuse(Clinic $clinic, string $phone, ?string $ip = null, ?OtpChannel $channel = null): PhoneVerification
     {
         $number = $this->parse($clinic, $phone);
 
@@ -132,11 +135,12 @@ class PhoneVerificationService
             ->latest('id')
             ->first();
 
-        if ($newest !== null && $this->isStillWorthTyping($newest)) {
+        if ($newest !== null && $this->isStillWorthTyping($newest)
+            && ($channel === null || $newest->channel === $channel)) {
             return $newest;
         }
 
-        return $this->request($clinic, $phone, $ip);
+        return $this->request($clinic, $phone, $ip, $channel);
     }
 
     /**

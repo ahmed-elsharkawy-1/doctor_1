@@ -227,6 +227,26 @@
                         @error('phone') <div class="err">{{ $message }}</div> @enderror
                     </div>
 
+                    {{-- Only when the admin has both channels on and neither is
+                         down: one channel leaves nothing to pick, and the hint
+                         above already names it. --}}
+                    @if ($requiresOtp && count($otpChoices) > 1)
+                        <div class="field" role="radiogroup" aria-labelledby="otp-via-label" data-otp-choices>
+                            <span class="label" id="otp-via-label">{{ __('booking.self_booking.otp_via_label') }}</span>
+                            <div class="types">
+                                @foreach ($otpChoices as $choice)
+                                    <button type="button" class="type" role="radio"
+                                            wire:click="$set('otpVia', '{{ $choice->value }}')"
+                                            aria-checked="{{ $otpPicked === $choice ? 'true' : 'false' }}"
+                                            aria-pressed="{{ $otpPicked === $choice ? 'true' : 'false' }}"
+                                            data-otp-via="{{ $choice->value }}">
+                                        <span class="type-name">{{ $choice->label() }}</span>
+                                    </button>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+
                     <div class="note note-dashed">
                         <div>
                             <div style="font-size: 12.5px; font-weight: 700; color: var(--ink-soft)">{{ __('booking.self_booking.family_title') }}</div>

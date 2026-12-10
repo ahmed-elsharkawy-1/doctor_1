@@ -28,7 +28,7 @@ return [
                     'channels' => [
                         'sms_enabled' => 'Enable SMS',
                         'whatsapp_enabled' => 'Enable WhatsApp',
-                        'active' => 'Channel shown to patients',
+                        'active' => 'Default channel for patients',
                         'fallback' => 'If sending fails, use the other channel',
                     ],
                 ],
@@ -76,8 +76,8 @@ return [
                     'max_per_ip_hour' => 'Protects the SMS balance from one device asking for many numbers.',
                     'channels' => [
                         'whatsapp_enabled' => 'Through the approved WhatsApp activation template.',
-                        'active' => 'Patients do not choose; they see this channel only. A channel that is off cannot be picked.',
-                        'fallback' => 'Needs both channels on. Patients also get a "send it on the other channel" link after the resend wait.',
+                        'active' => 'With both channels on, patients choose WhatsApp or SMS before the code is sent, and this one is picked for them. With one on, the code goes there. A channel that is off cannot be picked.',
+                        'fallback' => 'Needs both channels on. When sending fails, the code goes on the other channel automatically.',
                     ],
                 ],
                 'reliability' => [
@@ -133,6 +133,8 @@ return [
             'failed' => 'Failed',
             'fallbacks' => 'Fallbacks',
             'changes' => 'Latest changes',
+            'on' => 'On',
+            'off' => 'Off',
         ],
         'saved' => 'Settings saved',
     ],

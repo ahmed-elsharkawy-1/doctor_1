@@ -65,6 +65,13 @@ class BookVisit extends Component
 
     public string $code = '';
 
+    /**
+     * The channel the patient picked for their code, when the admin has both
+     * on. Empty for the usual one. Checked again on the server when the code
+     * is sent, so an edited value can only ever get the usual channel.
+     */
+    public string $otpVia = '';
+
     public ?int $visitTypeId = null;
 
     public string $date = '';
@@ -282,7 +289,13 @@ class BookVisit extends Component
             'stepCount' => $this->service()->requiresOtp($this->clinic()) ? 3 : 2,
             'requiresOtp' => $this->service()->requiresOtp($this->clinic()),
             'sendsWhatsApp' => $clinic->sendsWhatsApp(),
-            'otpChannel' => $this->service()->otpChannel(),
+            'otpChoices' => $otpChoices = $this->service()->otpChoices(),
+            // What the page says the code arrives by: the patient's pick
+            // while the admin still allows it, the usual channel otherwise.
+            'otpPicked' => $otpPicked = in_array(OtpChannel::tryFrom($this->otpVia), $otpChoices, true)
+                ? OtpChannel::from($this->otpVia)
+                : $otpChoices[0],
+            'otpChannel' => $otpPicked->label(),
             'holdMinutes' => (int) config('clinic.self_booking.hold_ttl_minutes'),
             'showPrice' => (bool) config('clinic.self_booking.show_price'),
             'codeLength' => (int) config('clinic.self_booking.otp.length'),
@@ -424,7 +437,9 @@ class BookVisit extends Component
                 return;
             }
 
-            $sent = $this->service()->requestCode($clinic, $this->phone, request()->ip());
+            $sent = $this->service()->requestCode(
+                $clinic, $this->phone, request()->ip(), OtpChannel::tryFrom($this->otpVia),
+            );
 
             $this->clearCode();
             $this->step = 3;

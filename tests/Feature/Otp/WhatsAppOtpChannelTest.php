@@ -8,6 +8,7 @@ use App\Models\Clinic;
 use App\Models\OtpAlarm;
 use App\Models\OtpSendAttempt;
 use App\Models\PhoneVerification;
+use App\Services\Messaging\DeliveryReceipts;
 use App\Services\Messaging\OtpSender;
 use App\Services\V1\Patients\PhoneVerificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,6 +16,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Tests\Concerns\InteractsWithClinic;
@@ -323,6 +325,87 @@ class WhatsAppOtpChannelTest extends TestCase
         $this->service()->request($this->clinic, self::PHONE);
 
         $this->assertSame('failed', OtpSendAttempt::sole()->status);
+    }
+
+    public function test_a_receipt_parked_while_the_sender_saves_is_not_lost(): void
+    {
+        // The race: the webhook looks for the attempt, finds none, and the
+        // sender saves the attempt and looks for a parked receipt before the
+        // webhook parks it. Played here by saving the attempt right after the
+        // webhook's first lookup.
+        $saved = false;
+        DB::listen(function ($query) use (&$saved): void {
+            if ($saved || ! str_contains($query->sql, 'otp_send_attempts') || ! str_starts_with(strtolower($query->sql), 'select')) {
+                return;
+            }
+
+            $saved = true;
+            OtpSendAttempt::create([
+                'phone' => self::E164,
+                'channel' => OtpChannel::WHATSAPP,
+                'status' => OtpSendAttempt::SENT,
+                'provider_message_id' => 'wamid.RACE',
+            ]);
+            app(DeliveryReceipts::class)->applyParkedOtp('wamid.RACE');
+        });
+
+        $this->webhook('wamid.RACE', 'failed', 131026);
+
+        $this->assertTrue($saved);
+        $this->assertDatabaseHas('otp_send_attempts', [
+            'provider_message_id' => 'wamid.RACE', 'status' => 'failed', 'error_code' => '131026',
+        ]);
+    }
+
+    /** @dataProvider gatewayTimeouts */
+    public function test_a_gateway_timeout_does_not_fall_back_either(int $status): void
+    {
+        config(['clinic.self_booking.otp.channels.fallback' => true]);
+        Http::fake([self::ENDPOINT => Http::response(['error' => ['message' => 'Gateway timeout']], $status)]);
+
+        try {
+            $this->service()->request($this->clinic, self::PHONE);
+            $this->fail('A gateway timeout is reported, not sent twice.');
+        } catch (ApiException) {
+        }
+
+        $this->assertSame([], $this->sms->sent);
+        $this->assertDatabaseMissing('otp_send_attempts', ['channel' => 'sms']);
+    }
+
+    /** @return array<string, array{int}> */
+    public static function gatewayTimeouts(): array
+    {
+        return ['408' => [408], '504' => [504], '524' => [524]];
+    }
+
+    public function test_a_webhook_failure_that_quotes_the_code_is_stored_without_it(): void
+    {
+        config(['clinic.self_booking.otp.fixed_code' => '4821']);
+        Http::fake([self::ENDPOINT => Http::response(['messages' => [['id' => 'wamid.ECHO']]])]);
+        $this->service()->request($this->clinic, self::PHONE);
+
+        $body = json_encode(['entry' => [['changes' => [['value' => ['statuses' => [[
+            'id' => 'wamid.ECHO',
+            'status' => 'failed',
+            'timestamp' => (string) Carbon::now()->timestamp,
+            'errors' => [[
+                'code' => 131008,
+                'title' => 'Required parameter is missing',
+                'error_data' => ['details' => 'Parameter value 4821 at index 0 is invalid'],
+            ]],
+        ]]]]]]]]);
+
+        $this->call('POST', '/webhooks/whatsapp', [], [], [], $this->transformHeadersToServerVars([
+            'X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $body, 'secret'),
+            'Content-Type' => 'application/json',
+        ]), $body)->assertOk();
+
+        $this->assertSame(
+            '131008 — Required parameter is missing — Parameter value [code] at index 0 is invalid',
+            OtpSendAttempt::sole()->error,
+        );
+        $this->assertCodeNowhere('4821');
     }
 
     public function test_a_refused_connection_still_falls_back(): void

@@ -249,6 +249,7 @@ return [
         'family_lead' => 'Enter their number, so their visit history stays in their name.',
         'no_verify_notice' => 'Enter your details, then pick the time that suits you.',
         'phone_hint_plain' => 'Your queue tracking link is sent to this number.',
+        'otp_via_label' => 'Send the code by',
         'phone_hint_no_whatsapp' => 'Your confirmation code arrives on this number by :channel.',
         'phone_hint_plain_no_whatsapp' => 'The number the booking will be saved under.',
         'continue' => 'Continue',

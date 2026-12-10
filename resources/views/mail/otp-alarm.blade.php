@@ -12,7 +12,7 @@
     <p>{{ __('otp_alarm.mail.recovered_since', ['time' => $alarm->started_at->format('Y-m-d H:i')]) }}</p>
     <p>{{ __('otp_alarm.mail.closed_reopens') }}</p>
 @elseif ($recovered)
-    <p>{{ __('otp_alarm.mail.recovered_lead', ['time' => $alarm->ended_at->format('Y-m-d H:i')]) }}</p>
+    <p>{{ __('otp_alarm.mail.recovered_lead', ['time' => $alarm->ended_at->format('Y-m-d H:i'), 'channel' => $channel->label('ar')]) }}</p>
     <p>{{ __('otp_alarm.mail.recovered_since', ['time' => $alarm->started_at->format('Y-m-d H:i')]) }}</p>
     <p>{{ __('otp_alarm.mail.recovered_check') }}</p>
 @else

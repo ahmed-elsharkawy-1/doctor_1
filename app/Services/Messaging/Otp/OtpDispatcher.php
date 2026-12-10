@@ -16,18 +16,21 @@ use RuntimeException;
  * Sends a code on a channel, falls back to the other one when that fails,
  * and records every try in `otp_send_attempts`.
  *
- * Any failure but a timeout falls back: an HTTP error, a refused connection,
- * a missing key, or one of Meta's codes (131000, 131005, 131008, 131026,
- * 132001…). Meta often reports
- * 131026 later, in a status webhook, so that one cannot fall back here; the
- * webhook marks the attempt failed (DeliveryReceipts) and the patient still
- * has the "send it by …" link.
+ * Any failure but a timeout (cURL's, or HTTP 408, 504 or 524) falls back:
+ * an HTTP error, a refused connection, a missing key, or one of Meta's codes
+ * (131000, 131005, 131008, 131026, 132001…). Meta often reports 131026
+ * later, in a status webhook, so that one cannot fall back here; the webhook
+ * marks the attempt failed (DeliveryReceipts) and the patient still has the
+ * "send it by …" link.
  *
  * The code is never written down. A provider's error message has it replaced
  * before it is stored.
  */
 class OtpDispatcher
 {
+    /** Request timeout, gateway timeout, and Cloudflare's "a timeout occurred". */
+    private const GATEWAY_TIMEOUTS = [408, 504, 524];
+
     /** The row the last try wrote. */
     private ?OtpSendAttempt $last = null;
 
@@ -190,6 +193,12 @@ class OtpDispatcher
      */
     private function timedOut(Exception $e): bool
     {
+        // A gateway that gave up waiting on Meta: the request may well have
+        // gone through behind it.
+        if ($e instanceof WhatsAppApiException && in_array($e->httpStatus, self::GATEWAY_TIMEOUTS, true)) {
+            return true;
+        }
+
         return $e instanceof ConnectionException
             && (str_contains($e->getMessage(), 'cURL error 28') || stripos($e->getMessage(), 'timed out') !== false);
     }

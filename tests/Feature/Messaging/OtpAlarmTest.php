@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Messaging;
 
+use App\Enums\OtpChannel;
 use App\Mail\OtpAlarmMail;
 use App\Models\Clinic;
 use App\Models\MessageTemplate;
@@ -271,6 +272,24 @@ class OtpAlarmTest extends TestCase
         $recovered = (new OtpAlarmMail($alarm, recovered: true))->render();
         $this->assertStringContainsString('تصل مرة أخرى', $recovered);
         $this->assertStringNotContainsString('otp_alarm.', $recovered);
+    }
+
+    public function test_the_recovery_mail_names_the_channel_that_works_again(): void
+    {
+        $alarm = OtpAlarm::create([
+            'channel' => OtpChannel::WHATSAPP,
+            'started_at' => Carbon::now()->subHour(),
+            'ended_at' => Carbon::now(),
+            'codes' => 5,
+            'phones' => 5,
+            'refused' => 0,
+        ]);
+
+        $mail = new OtpAlarmMail($alarm, recovered: true);
+        $whatsapp = OtpChannel::WHATSAPP->label('ar');
+
+        $this->assertStringContainsString($whatsapp, $mail->envelope()->subject);
+        $this->assertStringContainsString(e($whatsapp), $mail->render());
     }
 
     public function test_it_whatsapps_every_alarm_number_with_the_details(): void

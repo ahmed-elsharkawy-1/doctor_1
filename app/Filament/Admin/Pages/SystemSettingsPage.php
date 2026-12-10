@@ -24,6 +24,7 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -234,6 +235,15 @@ class SystemSettingsPage extends Page
         $whatsapp = OtpChannelResolver::WHATSAPP_ENABLED;
         $both = fn (Get $get): bool => (bool) $get($sms) && (bool) $get($whatsapp);
 
+        // A fallback toggle that is greyed out but still drawn "on" reads as
+        // a fallback that will happen. Off as soon as it cannot apply; the
+        // save turns it off the same way (guardOtpChannels).
+        $fallbackOffUnlessBoth = function (Get $get, Set $set) use ($both): void {
+            if (! $both($get)) {
+                $set(OtpChannelResolver::FALLBACK, false);
+            }
+        };
+
         return Section::make(__('filament.system_settings.section.otp_channels'))
             ->key('otp_channels')
             ->description(__('filament.system_settings.section.otp_channels_hint'))
@@ -281,11 +291,13 @@ class SystemSettingsPage extends Page
                             $fail(__('filament.system_settings.otp_none_enabled'));
                         }
                     })
-                    ->live(),
+                    ->live()
+                    ->afterStateUpdated($fallbackOffUnlessBoth),
                 Toggle::make($whatsapp)
                     ->label(__("filament.system_settings.fields.{$whatsapp}"))
                     ->helperText(__("filament.system_settings.hints.{$whatsapp}"))
-                    ->live(),
+                    ->live()
+                    ->afterStateUpdated($fallbackOffUnlessBoth),
                 Radio::make(OtpChannelResolver::ACTIVE)
                     ->label(__('filament.system_settings.fields.'.OtpChannelResolver::ACTIVE))
                     ->helperText(__('filament.system_settings.hints.'.OtpChannelResolver::ACTIVE))
@@ -297,6 +309,7 @@ class SystemSettingsPage extends Page
                 Toggle::make(OtpChannelResolver::FALLBACK)
                     ->label(__('filament.system_settings.fields.'.OtpChannelResolver::FALLBACK))
                     ->helperText(__('filament.system_settings.hints.'.OtpChannelResolver::FALLBACK))
+                    ->formatStateUsing(fn (mixed $state, Get $get): bool => (bool) $state && $both($get))
                     ->disabled(fn (Get $get): bool => ! $both($get)),
                 View::make('filament.admin.otp-channel-status')
                     ->viewData(fn (): array => [

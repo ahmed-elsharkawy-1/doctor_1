@@ -29,14 +29,24 @@
         <div>
             <div style="font-weight: 600; font-size: .875rem; margin-bottom: .5rem">{{ __('filament.system_settings.otp_stats.changes') }}</div>
             <ul style="font-size: .8125rem; display: grid; gap: .25rem">
+                @php
+                    // Labels, not stored values: "sms → whatsapp" and "✗ → ✓"
+                    // meant nothing to the people reading this list.
+                    $shown = fn (mixed $value): string => match (true) {
+                        is_bool($value) => __('filament.system_settings.otp_stats.'.($value ? 'on' : 'off')),
+                        is_string($value) && \App\Enums\OtpChannel::tryFrom($value) !== null => \App\Enums\OtpChannel::from($value)->label(),
+                        $value === null => '—',
+                        default => (string) $value,
+                    };
+                @endphp
                 @foreach ($changes as $change)
                     <li>
                         <span dir="ltr">{{ $change->created_at?->format('Y-m-d H:i') }}</span>
                         · {{ $change->user?->name ?? '—' }}
                         · {{ __('filament.system_settings.fields.'.$change->key) }}:
-                        <b>{{ is_bool($change->old_value) ? ($change->old_value ? '✓' : '✗') : ($change->old_value ?? '—') }}</b>
+                        <b>{{ $shown($change->old_value) }}</b>
                         →
-                        <b>{{ is_bool($change->new_value) ? ($change->new_value ? '✓' : '✗') : ($change->new_value ?? '—') }}</b>
+                        <b>{{ $shown($change->new_value) }}</b>
                     </li>
                 @endforeach
             </ul>

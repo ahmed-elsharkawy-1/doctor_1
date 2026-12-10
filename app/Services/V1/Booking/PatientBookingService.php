@@ -425,19 +425,34 @@ class PatientBookingService
      * @return bool whether a new code was sent; false means the live one was
      *              handed back
      */
-    public function requestCode(Clinic $clinic, string $phone, ?string $ip = null): bool
+    public function requestCode(Clinic $clinic, string $phone, ?string $ip = null, ?OtpChannel $via = null): bool
     {
         $this->assertOpen($clinic);
 
-        return $this->verification->requestOrReuse($clinic, $phone, $ip)->wasRecentlyCreated;
+        // Only a channel the admin has on, and not down by the alarm: a
+        // hand-edited choice falls back to the usual one.
+        $via = $via === null ? null : $this->otpChannels->choose($via);
+
+        return $this->verification->requestOrReuse($clinic, $phone, $ip, $via)->wasRecentlyCreated;
+    }
+
+    /**
+     * The channels the patient may pick from before the code is sent, the
+     * usual one first. One entry means there is nothing to pick.
+     *
+     * @return list<OtpChannel>
+     */
+    public function otpChoices(): array
+    {
+        return $this->otpChannels->choices();
     }
 
     /**
      * Always a new code: the way out of a message that never arrived.
      *
      * `$via` is the "send it by SMS / on WhatsApp instead" link. Honoured only
-     * when the admin allows the fallback to that channel from the one the
-     * current code went on; otherwise the normal channel is used. The new code
+     * when {@see otherOtpChannel()} offers that channel; otherwise the normal
+     * channel is used. The new code
      * retires the old one either way: only the newest is checked.
      */
     public function resendCode(Clinic $clinic, string $phone, ?string $ip = null, ?OtpChannel $via = null): void
@@ -462,8 +477,10 @@ class PatientBookingService
     }
 
     /**
-     * The channel the patient may switch to for a new code, or null: the
-     * fallback must be on, with both channels enabled.
+     * The channel the patient may switch to for a new code, or null: both
+     * channels must be on, and the other one not down by the alarm. The same
+     * rule as the choice before the first code, so a patient never has to go
+     * back a step to reach a channel this link would not offer.
      *
      * None after a fallback: the other channel is the one that just failed,
      * and asking it again would fail again, fall back again, and replace the
@@ -477,7 +494,9 @@ class PatientBookingService
             return null;
         }
 
-        return $this->otpChannels->fallbackFor($current?->channel ?? $this->otpChannels->channel());
+        $other = ($current?->channel ?? $this->otpChannels->channel())->other();
+
+        return in_array($other, $this->otpChannels->choices(), true) ? $other : null;
     }
 
     /**

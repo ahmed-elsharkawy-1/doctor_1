@@ -4,6 +4,7 @@ namespace App\Services\Messaging;
 
 use App\Models\OtpSendAttempt;
 use App\Models\OutboundMessage;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
@@ -16,6 +17,9 @@ use Illuminate\Support\Facades\Cache;
  */
 class DeliveryReceipts
 {
+    /** Cache key prefix for an OTP receipt that arrived before its attempt. */
+    private const PARKED = 'otp_receipt:';
+
     /**
      * Later states never lose to earlier ones. Meta does not promise callbacks
      * in order, and a `delivered` arriving after a `read` must not walk the
@@ -23,8 +27,6 @@ class DeliveryReceipts
      *
      * `failed` sits top: whatever came before, a failure is the outcome.
      */
-    private const PARKED = 'otp_receipt:';
-
     private const RANK = [
         'queued' => 0,
         'sent' => 1,
@@ -68,10 +70,32 @@ class DeliveryReceipts
     /** A receipt that arrived before its OTP attempt was saved. */
     public function applyParkedOtp(string $wamid): void
     {
-        $status = Cache::pull(self::PARKED.$wamid);
+        $status = $this->locked($wamid, fn () => Cache::pull(self::PARKED.$wamid));
 
         if (is_array($status) && is_string($status['status'] ?? null) && isset(self::RANK[$status['status']])) {
             $this->recordOtp($wamid, $status['status'], $status);
+        }
+    }
+
+    /**
+     * Parking and taking a parked receipt, one at a time per message. Without
+     * it two receipts parked together could overwrite each other, and the
+     * sender could look for a receipt between the webhook's "no attempt yet"
+     * and its parking, and miss it for good.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $work
+     * @return T
+     */
+    private function locked(string $wamid, callable $work): mixed
+    {
+        try {
+            return Cache::lock(self::PARKED.'lock:'.$wamid, 10)->block(5, $work);
+        } catch (LockTimeoutException) {
+            // Far better than dropping the receipt; the re-check after
+            // parking still catches the usual case.
+            return $work();
         }
     }
 
@@ -92,13 +116,28 @@ class DeliveryReceipts
         // simply not ours, and expire unread. Only the most serious state is
         // kept, so a later "delivered" does not hide an earlier "failed".
         if ($attempt === null) {
-            $parked = Cache::get(self::PARKED.$wamid);
+            // Looked up again inside the lock: the sender saves the attempt
+            // first and only then takes the lock to collect, so either the
+            // attempt is visible here or the sender collects after this.
+            $attempt = $this->locked($wamid, function () use ($wamid, $state, $status): ?OtpSendAttempt {
+                $attempt = OtpSendAttempt::where('provider_message_id', $wamid)->first();
 
-            if (! is_array($parked) || self::RANK[$state] > (self::RANK[$parked['status'] ?? ''] ?? -1)) {
-                Cache::put(self::PARKED.$wamid, $status, now()->addMinutes(10));
+                if ($attempt !== null) {
+                    return $attempt;
+                }
+
+                $parked = Cache::get(self::PARKED.$wamid);
+
+                if (! is_array($parked) || self::RANK[$state] > (self::RANK[$parked['status'] ?? ''] ?? -1)) {
+                    Cache::put(self::PARKED.$wamid, $status, now()->addMinutes(10));
+                }
+
+                return null;
+            });
+
+            if ($attempt === null) {
+                return;
             }
-
-            return;
         }
 
         if (self::RANK[$state] <= (self::RANK[$attempt->status] ?? 0)) {
@@ -111,7 +150,7 @@ class DeliveryReceipts
             ? [
                 'status' => OtpSendAttempt::FAILED,
                 'error_code' => isset($error['code']) ? (string) $error['code'] : null,
-                'error' => mb_substr($this->reason($status), 0, 500),
+                'error' => mb_substr($this->reason($status, maskCodes: true), 0, 500),
             ]
             : ['status' => $state]);
     }
@@ -156,14 +195,27 @@ class DeliveryReceipts
      * Meta's own words. A dropped marketing message and an invalid number are
      * both "failed" and only the reason tells them apart.
      */
-    private function reason(array $status): string
+    private function reason(array $status, bool $maskCodes = false): string
     {
         $error = $status['errors'][0] ?? [];
 
-        return trim(implode(' — ', array_filter([
-            $error['code'] ?? null,
+        $words = array_filter([
             $error['title'] ?? null,
             $error['error_data']['details'] ?? $error['message'] ?? null,
-        ]))) ?: 'Delivery failed without a stated reason.';
+        ], is_string(...));
+
+        // For a verification code, Meta may quote the template parameter
+        // back ("Parameter value 4821 is invalid"). The code is not known
+        // here, only hashed, so every whole number of a code's length is
+        // hidden. Meta's error code is kept: it is listed apart.
+        if ($maskCodes) {
+            $length = (int) config('clinic.self_booking.otp.length');
+            $words = array_map(
+                fn (string $text): string => (string) preg_replace('/(?<!\d)\d{'.$length.'}(?!\d)/', '[code]', $text),
+                $words,
+            );
+        }
+
+        return trim(implode(' — ', array_filter([$error['code'] ?? null, ...$words]))) ?: 'Delivery failed without a stated reason.';
     }
 }

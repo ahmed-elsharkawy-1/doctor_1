@@ -11,7 +11,9 @@ use App\Models\OtpSendAttempt;
 use App\Models\User;
 use App\Services\Messaging\MessageSender;
 use App\Services\Messaging\Otp\OtpChannelResolver;
+use App\Services\Messaging\Otp\OtpSendReport;
 use App\Services\Messaging\OtpSender;
+use App\Services\Settings\SystemSettings;
 use App\Services\V1\Patients\PhoneVerificationService;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -163,6 +165,46 @@ class OtpChannelSettingsTest extends TestCase
 
         $this->assertFalse(app(OtpChannelResolver::class)->fallbackEnabled());
         $this->assertFalse((bool) config('clinic.'.self::FALLBACK));
+    }
+
+    public function test_the_fallback_toggle_is_shown_off_as_soon_as_it_cannot_apply(): void
+    {
+        Livewire::test(SystemSettingsPage::class)
+            ->fillForm([self::WHATSAPP => true, self::FALLBACK => true])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $page = Livewire::test(SystemSettingsPage::class)->assertFormSet([self::FALLBACK => true]);
+
+        // Turning a channel off turns the greyed-out toggle off with it,
+        // before any save.
+        $page->fillForm([self::WHATSAPP => false])->assertFormSet([self::FALLBACK => false]);
+
+        // Stored on with one channel off (by .env, say): drawn off.
+        app(SystemSettings::class)->set(self::WHATSAPP, false);
+        app(SystemSettings::class)->set(self::FALLBACK, true);
+
+        Livewire::test(SystemSettingsPage::class)->assertFormSet([self::FALLBACK => false]);
+    }
+
+    public function test_the_change_list_shows_names_not_stored_values(): void
+    {
+        Livewire::test(SystemSettingsPage::class)
+            ->fillForm([self::WHATSAPP => true, self::ACTIVE => 'whatsapp'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $html = view('filament.admin.otp-channel-status', [
+            'stats' => app(OtpSendReport::class)->lastDays(7),
+            'changes' => app(OtpSendReport::class)->recentChanges(),
+        ])->render();
+
+        $this->assertStringContainsString(e(OtpChannel::SMS->label()).'</b>', $html);
+        $this->assertStringContainsString(e(OtpChannel::WHATSAPP->label()).'</b>', $html);
+        $this->assertStringContainsString(e(__('filament.system_settings.otp_stats.off')).'</b>', $html);
+        $this->assertStringContainsString(e(__('filament.system_settings.otp_stats.on')).'</b>', $html);
+        $this->assertStringNotContainsString('<b>sms</b>', $html);
+        $this->assertStringNotContainsString('✓', $html);
     }
 
     public function test_only_a_super_admin_can_edit(): void

@@ -65,6 +65,31 @@ class OtpChannelResolver
         return $this->smsAlarmOverride() ? OtpChannel::WHATSAPP : $this->active();
     }
 
+    /**
+     * The channels a patient may pick for their code: every channel the admin
+     * turned on whose codes are not known to be failing, the one {@see
+     * channel()} would use first. Always at least that one.
+     *
+     * @return list<OtpChannel>
+     */
+    public function choices(): array
+    {
+        $first = $this->channel();
+        $other = $first->other();
+
+        return $this->enabled($other) && OtpAlarm::currentFor($other) === null
+            ? [$first, $other]
+            : [$first];
+    }
+
+    /** The patient's pick when the admin allows it, otherwise the usual channel. */
+    public function choose(?OtpChannel $wanted): OtpChannel
+    {
+        return $wanted !== null && in_array($wanted, $this->choices(), true)
+            ? $wanted
+            : $this->channel();
+    }
+
     public function fallbackEnabled(): bool
     {
         return (bool) $this->settings->value(self::FALLBACK)

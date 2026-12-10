@@ -184,7 +184,7 @@ return [
         ],
 
         // كيف يصل رمز التأكيد — يتبع الوسيلة المفعّلة، لا نص ثابت.
-        'channel_sms' => 'رسالة نصية',
+        'channel_sms' => 'رسالة نصية (SMS)',
         'channel_whatsapp' => 'واتساب',
         'title' => 'حجز موعد مع :doctor',
         'disabled' => 'الحجز عبر الإنترنت غير متاح لهذه العيادة حاليًا.',
@@ -259,6 +259,7 @@ return [
         'no_verify_notice' => 'أدخل بياناتك ثم اختر الموعد المناسب لك.',
         'phone_hint_plain' => 'يصلك على هذا الرقم رابط متابعة الدور.',
         // WhatsApp off for the clinic: nothing promises a message that will not come.
+        'otp_via_label' => 'ابعت الكود على',
         'phone_hint_no_whatsapp' => 'يصلك رمز التأكيد على هذا الرقم عبر :channel.',
         'phone_hint_plain_no_whatsapp' => 'الرقم الذي سيُسجَّل عليه الحجز.',
         'continue' => 'متابعة',

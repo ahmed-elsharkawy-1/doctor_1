@@ -205,9 +205,18 @@ class OtpResendChannelTest extends TestCase
             ->assertViewHas('codeSentOn', null);
     }
 
-    public function test_no_other_channel_without_the_fallback(): void
+    public function test_the_other_channel_is_offered_without_the_automatic_fallback(): void
     {
         config(['clinic.self_booking.otp.channels.fallback' => false]);
+
+        $this->codeScreen()
+            ->assertSee(__('patient.otp.switch_to.sms'))
+            ->assertViewHas('switchChannel', OtpChannel::SMS);
+    }
+
+    public function test_no_other_channel_when_the_admin_turned_it_off(): void
+    {
+        config(['clinic.self_booking.otp.channels.sms_enabled' => false]);
 
         $this->codeScreen()
             ->assertDontSee(__('patient.otp.switch_to.sms'))
@@ -241,7 +250,7 @@ class OtpResendChannelTest extends TestCase
 
     public function test_a_switch_the_admin_does_not_allow_uses_the_normal_channel(): void
     {
-        config(['clinic.self_booking.otp.channels.fallback' => false]);
+        config(['clinic.self_booking.otp.channels.sms_enabled' => false]);
         $this->codeScreen();
 
         Carbon::setTestNow(Carbon::now()->addSeconds(61));
@@ -250,6 +259,86 @@ class OtpResendChannelTest extends TestCase
 
         $this->assertSame([], $this->sms->sent);
         $this->assertCount(2, $this->whatsapp);
+    }
+
+    public function test_with_both_channels_on_the_patient_picks_one_and_the_admins_is_picked_first(): void
+    {
+        $page = Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->call('start')
+            ->assertViewHas('otpChoices', [OtpChannel::WHATSAPP, OtpChannel::SMS])
+            ->assertViewHas('otpPicked', OtpChannel::WHATSAPP)
+            ->assertSeeHtml('data-otp-choices')
+            ->assertSee(__('booking.self_booking.otp_via_label'));
+
+        $page->set('otpVia', 'sms')
+            ->assertViewHas('otpPicked', OtpChannel::SMS)
+            ->set('name', 'فاطمة عبد الرحمن')
+            ->set('phone', self::PHONE)
+            ->call('sendCode')
+            ->assertSet('step', 3)
+            ->assertSee(__('patient.otp.sent_on.sms'))
+            ->assertSee(__('patient.otp.switch_to.whatsapp'));
+
+        $this->assertCount(1, $this->sms->sent);
+        $this->assertSame([], $this->whatsapp);
+    }
+
+    public function test_with_one_channel_on_there_is_nothing_to_pick(): void
+    {
+        config(['clinic.self_booking.otp.channels.whatsapp_enabled' => false]);
+
+        Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->call('start')
+            ->assertViewHas('otpChoices', [OtpChannel::SMS])
+            ->assertDontSeeHtml('data-otp-choices')
+            // A hand-edited pick of the channel that is off.
+            ->set('otpVia', 'whatsapp')
+            ->assertViewHas('otpPicked', OtpChannel::SMS)
+            ->set('name', 'فاطمة عبد الرحمن')
+            ->set('phone', self::PHONE)
+            ->call('sendCode')
+            ->assertSee(__('patient.otp.sent_on.sms'));
+
+        $this->assertCount(1, $this->sms->sent);
+        $this->assertSame([], $this->whatsapp);
+    }
+
+    public function test_a_channel_down_by_the_alarm_is_not_offered(): void
+    {
+        config(['clinic.self_booking.otp.channels.active' => 'sms']);
+        OtpAlarm::create(['channel' => OtpChannel::SMS, 'started_at' => Carbon::now()->subHour(), 'codes' => 5, 'phones' => 3, 'refused' => 0]);
+
+        Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->call('start')
+            ->assertViewHas('otpChoices', [OtpChannel::WHATSAPP])
+            ->assertDontSeeHtml('data-otp-choices')
+            ->set('otpVia', 'sms')
+            ->set('name', 'فاطمة عبد الرحمن')
+            ->set('phone', self::PHONE)
+            ->call('sendCode')
+            ->assertSee(__('patient.otp.sent_on.whatsapp'));
+
+        $this->assertSame([], $this->sms->sent);
+    }
+
+    public function test_going_back_and_picking_the_other_channel_sends_a_new_code_there(): void
+    {
+        $page = $this->codeScreen();
+        $this->assertCount(1, $this->whatsapp);
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+
+        $page->call('back')
+            ->set('otpVia', 'sms')
+            ->call('sendCode')
+            ->assertSet('step', 3)
+            ->assertSee(__('patient.otp.sent_on.sms'));
+
+        $this->assertCount(1, $this->sms->sent);
+
+        // The same pick again reuses the code already on its way.
+        $page->call('back')->call('sendCode')->assertSet('notice', __('patient.otp.still_valid'));
+        $this->assertCount(1, $this->sms->sent);
     }
 
     public function test_a_code_is_good_for_ten_minutes_on_either_channel(): void

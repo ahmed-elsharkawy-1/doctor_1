@@ -19,8 +19,8 @@ return [
         'open_settings' => 'Open system settings',
         'footer' => 'No further mail until codes work again.',
 
-        'recovered_subject' => '✅ Elayadah: verification codes are arriving again',
-        'recovered_lead' => 'A patient typed a code at :time, so messages are arriving again.',
+        'recovered_subject' => '✅ Elayadah: verification codes are arriving again (:channel)',
+        'recovered_lead' => 'A patient typed a code at :time, so messages on :channel are arriving again.',
         'recovered_since' => 'The problem started at :time.',
         'closed_subject' => '☑️ Elayadah: the verification code alarm (:channel) was closed by hand',
         'closed_lead' => ':name closed the alarm at :time. No patient has typed a code on :channel since the problem started.',
