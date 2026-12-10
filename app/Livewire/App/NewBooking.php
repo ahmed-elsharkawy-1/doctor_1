@@ -225,6 +225,7 @@ class NewBooking extends ClinicComponent
             'visitTypes' => $this->clinic()->visitTypes()->active()->orderBy('name')->get(),
             'patients' => $this->patientResults(),
             'onPhone' => $this->patientsOnTypedPhone(),
+            'canAddOnPhone' => (bool) $this->clinic()->shared_phones_enabled,
             'days' => app(BookingDaysService::class)->window($this->clinic(), branch: $this->bookingBranch()),
             'branches' => $this->bookableBranches(),
             'bookingBranch' => $this->bookingBranch(),
@@ -415,7 +416,9 @@ class NewBooking extends ClinicComponent
 
         if (! $this->newPatient && $onPhone->isNotEmpty()
             && $onPhone->first(fn (Patient $patient): bool => NameKey::same($patient->name, $this->patientName)) === null) {
-            $this->notice = __('app.booking.on_phone_choose');
+            $this->notice = $this->clinic()->shared_phones_enabled
+                ? __('app.booking.on_phone_choose')
+                : __('app.booking.on_phone_pick_one');
             $this->failed = true;
 
             return;
@@ -586,8 +589,16 @@ class NewBooking extends ClinicComponent
         }
 
         $phone = PhoneNumber::tryParse($this->phone, $this->clinic()->country_code);
+        $onPhone = $phone === null ? collect() : app(PatientService::class)->atPhone($this->clinic(), $phone);
 
-        return $phone === null ? collect() : app(PatientService::class)->atPhone($this->clinic(), $phone);
+        // One patient per number (shared numbers off): a known number books
+        // its patient, whatever name is typed, as it always did. Several
+        // already there (the switch was on once) still need a pick.
+        if (! $this->clinic()->shared_phones_enabled && $onPhone->count() < 2) {
+            return collect();
+        }
+
+        return $onPhone;
     }
 
     private function upcomingBooking(): ?Booking

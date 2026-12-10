@@ -139,7 +139,7 @@ class PatientService
             return $callback();
         }
 
-        return Cache::lock($key, 10)->block(5, function () use ($key, $callback): mixed {
+        return Cache::lock($key, $this->phoneLockSeconds())->block(5, function () use ($key, $callback): mixed {
             self::$heldPhoneLocks[$key] = true;
 
             try {
@@ -148,6 +148,16 @@ class PatientService
                 unset(self::$heldPhoneLocks[$key]);
             }
         });
+    }
+
+    /**
+     * How long a phone lock lives: long enough for a booking that holds it
+     * to wait for its day lock and then run under it, so it never lapses
+     * before the booking is committed.
+     */
+    private function phoneLockSeconds(): int
+    {
+        return max(10, (int) config('clinic.locking.day_lock_wait_seconds') + (int) config('clinic.locking.day_lock_ttl_seconds') + 5);
     }
 
     private function createUnlocked(Clinic $clinic, string $name, PhoneNumber $phone, ?int $age, bool $whatsappOptIn): Patient

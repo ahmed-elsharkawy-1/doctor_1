@@ -664,15 +664,26 @@ class PatientBookingService
         $chosen = $this->verified->chosen($clinic);
 
         // One patient per number at this clinic: the number's patient books,
-        // as before shared numbers, whatever name is typed.
+        // as before shared numbers, whatever name is typed. A number that
+        // already holds several (the switch was on once) is still asked
+        // which of them, never guessed, and offered nobody new.
         if (! $clinic->shared_phones_enabled) {
-            $only = $this->patientsOnVerifiedPhone($clinic)->first();
+            $onPhone = $this->patientsOnVerifiedPhone($clinic);
 
-            if ($only !== null && (string) $chosen !== (string) $only->id) {
-                $this->verified->choose($clinic, $only->id);
+            if ($onPhone->count() < 2) {
+                $only = $onPhone->first();
+
+                if ($only !== null && (string) $chosen !== (string) $only->id) {
+                    $this->verified->choose($clinic, $only->id);
+                }
+
+                return false;
             }
 
-            return false;
+            if ($chosen === 'new') {
+                $this->verified->unchoose($clinic);
+                $chosen = null;
+            }
         }
 
         // "Somebody new" under a name already on the number is that patient:

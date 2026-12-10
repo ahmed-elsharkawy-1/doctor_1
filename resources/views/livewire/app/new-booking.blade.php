@@ -222,10 +222,12 @@
                             </button>
                         @endforeach
                     </div>
-                    <label class="check" style="display:flex;gap:0.5rem;align-items:center;margin-top:0.5rem">
-                        <input type="checkbox" wire:model.live="newPatient">
-                        <span>{{ __('app.booking.on_phone_new') }}</span>
-                    </label>
+                    @if ($canAddOnPhone)
+                        <label class="check" style="display:flex;gap:0.5rem;align-items:center;margin-top:0.5rem">
+                            <input type="checkbox" wire:model.live="newPatient">
+                            <span>{{ __('app.booking.on_phone_new') }}</span>
+                        </label>
+                    @endif
                 </div>
             @endif
 

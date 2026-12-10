@@ -279,6 +279,21 @@ class SharedPhoneTest extends TestCase
         $this->assertTrue($heldWhileWriting);
     }
 
+    /** The lock outlives a booking's wait for its day lock and its run under it. */
+    public function test_the_phone_lock_lasts_as_long_as_a_booking_may_hold_it(): void
+    {
+        $key = 'patients:phone:'.$this->clinic->id.':'.self::E164;
+        $held = config('clinic.locking.day_lock_wait_seconds') + config('clinic.locking.day_lock_ttl_seconds');
+
+        $stillHeld = $this->service()->withPhoneLock($this->clinic, $this->phone(), function () use ($key, $held): bool {
+            $this->travel($held)->seconds();
+
+            return Cache::lock($key, 10)->get() === false;
+        });
+
+        $this->assertTrue($stillHeld);
+    }
+
     public function test_a_profile_edit_still_refuses_a_number_someone_else_has(): void
     {
         $this->onPhone('منى أحمد علي');

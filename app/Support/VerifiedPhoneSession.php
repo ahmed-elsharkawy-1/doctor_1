@@ -49,6 +49,17 @@ final class VerifiedPhoneSession
     }
 
     /** The choice made on the current proof, or null when none was. */
+    /** Takes back who was chosen, keeping the proof of the phone. */
+    public function unchoose(Clinic $clinic): void
+    {
+        $stored = session()->get($this->key($clinic));
+
+        if (is_array($stored)) {
+            unset($stored['patient']);
+            session()->put($this->key($clinic), $stored);
+        }
+    }
+
     public function chosen(Clinic $clinic): int|string|null
     {
         if ($this->phoneFor($clinic) === null) {

@@ -56,6 +56,8 @@ class ClinicAppNewBookingTest extends TestCase
 
     public function test_a_typed_number_shows_who_is_already_on_it(): void
     {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
         $mother = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'منى أحمد علي']);
 
         $this->page()
@@ -69,6 +71,8 @@ class ClinicAppNewBookingTest extends TestCase
 
     public function test_another_name_on_a_known_number_must_be_chosen_or_marked_new(): void
     {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
         Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'منى أحمد علي']);
 
         $this->page()
@@ -103,6 +107,43 @@ class ClinicAppNewBookingTest extends TestCase
         $this->assertNotSame($mother->id, $patient->id);
         $this->assertSame('يوسف محمد حسن', $patient->name);
         $this->assertSame('+201012225521', $patient->phone);
+    }
+
+    /** Shared numbers off (the default): a known number books its patient, as before. */
+    public function test_without_shared_numbers_a_known_number_books_its_patient(): void
+    {
+        $mother = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'منى أحمد علي']);
+
+        $this->page()
+            ->set('patientName', 'منى أحمد حسن')
+            ->set('phone', '01012225521')
+            ->assertDontSee(__('app.booking.on_phone_new'))
+            ->set('visitTypeId', $this->visitType->id)
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('save')
+            ->assertSet('failed', false);
+
+        $this->assertSame($mother->id, Booking::firstOrFail()->patient_id);
+        $this->assertSame(1, Patient::count());
+    }
+
+    public function test_without_shared_numbers_several_already_on_a_number_are_picked_from(): void
+    {
+        Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'منى أحمد علي']);
+        Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'يوسف محمد حسن']);
+
+        $this->page()
+            ->set('patientName', 'فاطمة عبد الرحمن')
+            ->set('phone', '01012225521')
+            ->assertSee('يوسف محمد حسن')
+            ->assertDontSee(__('app.booking.on_phone_new'))
+            ->set('visitTypeId', $this->visitType->id)
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('save')
+            ->assertSet('failed', true)
+            ->assertSet('notice', __('app.booking.on_phone_pick_one'));
+
+        $this->assertSame(0, Booking::count());
     }
 
     public function test_the_same_name_typed_again_books_the_file_on_record(): void

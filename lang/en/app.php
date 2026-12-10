@@ -324,6 +324,7 @@ return [
         'on_phone_title' => '{1} This number already has a patient on file. Pick them, or mark the booking as someone new.|[2,*] This number already has :count patients on file. Pick who the visit is for, or mark the booking as someone new.',
         'on_phone_pick' => 'Pick',
         'on_phone_new' => 'Someone new on the same number',
+        'on_phone_pick_one' => 'This number has several patients on file. Pick the one this visit is for from the list.',
         'on_phone_choose' => 'This number has patients under other names. Pick who the visit is for, or tick «Someone new on the same number».',
         // Smart overbooking: a slot two bookings share.
         'shared_slot' => 'shared',

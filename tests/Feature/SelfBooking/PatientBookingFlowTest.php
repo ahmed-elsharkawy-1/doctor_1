@@ -1219,6 +1219,31 @@ class PatientBookingFlowTest extends TestCase
         $this->assertSame(1, Patient::count());
     }
 
+    /** Switched off on a number that already holds several: ask, never guess, and offer nobody new. */
+    public function test_without_shared_numbers_a_number_with_several_still_asks_who(): void
+    {
+        $this->onPhone('منى أحمد علي');
+        $this->onPhone('يوسف محمد حسن');
+
+        $this->verified()
+            ->assertViewHas('stage', 'who')
+            ->assertDontSee(__('booking.self_booking.who_new', ['name' => 'فاطمة عبد الرحمن']));
+    }
+
+    public function test_without_shared_numbers_the_typed_name_picks_among_several(): void
+    {
+        $this->onPhone('منى أحمد علي');
+        $named = $this->onPhone('فاطمة عبد الرحمن');
+
+        $this->verified()
+            ->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $this->assertSame($named->id, Booking::firstOrFail()->patient_id);
+    }
+
     public function test_picking_the_patient_on_file_books_under_that_file(): void
     {
         $mother = $this->onPhone('منى أحمد علي');
