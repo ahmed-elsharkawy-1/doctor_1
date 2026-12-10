@@ -451,8 +451,9 @@ class PatientBookingService
      * Always a new code: the way out of a message that never arrived.
      *
      * `$via` is the "send it by SMS / on WhatsApp instead" link. Honoured only
-     * when {@see otherOtpChannel()} offers that channel; otherwise the normal
-     * channel is used. The new code
+     * when {@see otherOtpChannel()} offers that channel. Without it, the new
+     * code goes on the current code's channel while that is still allowed,
+     * otherwise on the normal one. The new code
      * retires the old one either way: only the newest is checked.
      */
     public function resendCode(Clinic $clinic, string $phone, ?string $ip = null, ?OtpChannel $via = null): void
@@ -461,6 +462,16 @@ class PatientBookingService
 
         if ($via !== null && $via !== $this->otherOtpChannel($clinic, $phone)) {
             $via = null;
+        }
+
+        // A plain "send a new code" stays on the channel the current code
+        // went on: the one the patient picked, or the one it fell back to.
+        // The admin's channel instead would send a patient who picked SMS a
+        // WhatsApp code they cannot receive, or resend on the channel that
+        // just failed. Only while that channel is still allowed.
+        if ($via === null) {
+            $current = $this->currentCode($clinic, $phone)?->channel;
+            $via = $current !== null && in_array($current, $this->otpChannels->choices(), true) ? $current : null;
         }
 
         $this->verification->request($clinic, $phone, $ip, $via);

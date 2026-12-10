@@ -9,6 +9,7 @@ use App\Exceptions\ApiException;
 use App\Livewire\Patient\BookVisit;
 use App\Models\Clinic;
 use App\Models\OtpAlarm;
+use App\Models\OtpSendAttempt;
 use App\Services\Messaging\OtpSender;
 use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Patients\PhoneVerificationService;
@@ -339,6 +340,56 @@ class OtpResendChannelTest extends TestCase
         // The same pick again reuses the code already on its way.
         $page->call('back')->call('sendCode')->assertSet('notice', __('patient.otp.still_valid'));
         $this->assertCount(1, $this->sms->sent);
+    }
+
+    public function test_a_plain_resend_stays_on_the_channel_the_patient_picked(): void
+    {
+        $page = Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->call('start')
+            ->set('otpVia', 'sms')
+            ->set('name', 'فاطمة عبد الرحمن')
+            ->set('phone', self::PHONE)
+            ->call('sendCode')
+            ->assertSet('step', 3);
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+
+        $page->call('resendCode')
+            ->assertSet('failed', false)
+            ->assertSee(__('patient.otp.sent_on.sms'));
+
+        $this->assertCount(2, $this->sms->sent);
+        $this->assertSame([], $this->whatsapp);
+    }
+
+    public function test_a_plain_resend_after_a_fallback_does_not_try_the_failed_channel_again(): void
+    {
+        $this->whatsappError = ['message' => 'Undeliverable', 'code' => 131026];
+        $page = $this->codeScreen();
+        $this->assertCount(1, $this->sms->sent);
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+        $page->call('resendCode');
+
+        $this->assertCount(2, $this->sms->sent);
+        $this->assertSame(1, OtpSendAttempt::where('channel', 'whatsapp')->count());
+    }
+
+    public function test_a_plain_resend_leaves_a_channel_the_admin_turned_off(): void
+    {
+        $page = Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->call('start')
+            ->set('otpVia', 'sms')
+            ->set('name', 'فاطمة عبد الرحمن')
+            ->set('phone', self::PHONE)
+            ->call('sendCode');
+
+        config(['clinic.self_booking.otp.channels.sms_enabled' => false]);
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+        $page->call('resendCode')->assertSee(__('patient.otp.sent_on.whatsapp'));
+
+        $this->assertCount(1, $this->sms->sent);
+        $this->assertCount(1, $this->whatsapp);
     }
 
     public function test_a_code_is_good_for_ten_minutes_on_either_channel(): void
