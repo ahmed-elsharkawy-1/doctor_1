@@ -104,7 +104,7 @@ class CloseClinicDayCommand extends Command
             ->whereDate('visit_date', '<', $today)
             ->where('status', BookingStatus::WITH_DOCTOR)
             ->where($started)
-            ->get(['id', 'called_in_at', 'duration_minutes']);
+            ->get(['id', 'patient_id', 'called_in_at', 'duration_minutes']);
 
         foreach ($seen as $booking) {
             $finished = $booking->called_in_at === null
@@ -135,7 +135,8 @@ class CloseClinicDayCommand extends Command
                 'updated_at' => $now,
             ]);
 
-        app(OnlineBookingService::class)->checkPatients($clinic, $noShowPatients);
+        // No-shows can reach the ban; a visit marked done can lift one.
+        app(OnlineBookingService::class)->checkPatients($clinic, $noShowPatients->merge($seen->pluck('patient_id')->filter()));
 
         return $noShows + $seen->count() + $incomplete;
     }

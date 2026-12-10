@@ -23,6 +23,7 @@ that way on a public host.
 | [`openapi.yaml`](openapi.yaml) | **The source of truth.** OpenAPI 3.1, all documented public endpoints. |
 | [`doctor1.postman_collection.json`](doctor1.postman_collection.json) | Generated. Import into Postman. |
 | [`doctor1.postman_environment.json`](doctor1.postman_environment.json) | Generated. `base_url`, `token`, `locale`. |
+| [`booking-reliability-contract.md`](booking-reliability-contract.md) | What the Booking Reliability release (PR #50) changed in the API: new endpoint, fields, enum values and errors, with examples. |
 
 ### Using it in Postman
 
@@ -536,6 +537,11 @@ so it can be called again as the form fills in.
   "found": true,
   "phone": { "value": "+201012225521", "display": "01012225521" },
   "patient": { "id": 12, "code": "SAAH5521", "name": "سارة أحمد", "visits_count": 3 },
+  "patients": [
+    { "id": 12, "code": "SAAH5521", "name": "سارة أحمد" },
+    { "id": 40, "code": "YOMO5521", "name": "يوسف محمد حسن" }
+  ],
+  "phone_full": false,
   "is_returning": true,
   "name_conflict": false,
   "visit_type_mismatch": true,
@@ -564,9 +570,23 @@ These flags drive the UI:
 | `visit_type_mismatch` | A returning patient is being booked under the "new concern" type | The inline warning with "تصحيح" / "تأكيد" |
 | `upcoming_booking` (not null) | The patient already has a visit still to come (`booked`, not yet begun), often booked on the website before phoning | A warning naming its day, time and source. **Do not block**: the secretary decides whether to book another |
 
-Patients are matched on the **normalised phone only**, never on name — `01012225521`,
-`+201012225521` and `00201012225521` are the same person. A patient belongs to
-one clinic; another clinic's patient is never returned.
+Phones are normalised — `01012225521`, `+201012225521` and `00201012225521`
+are the same number. A patient belongs to one clinic; another clinic's patient
+is never returned.
+
+**Several patients on one number.** A mother books for herself and her
+children from one phone, each with their own file. `patients` lists everyone
+on the number, oldest first (empty when `found` is false). `patient` is the
+one whose name matches the typed `name` (spelling normalised: «عزة» = «عزه»),
+or else the newest file on the number — kept for apps that read only
+`patient`. When the typed name is none of `patients`, show the list and let
+the secretary pick one, or book someone new on the same number with
+`new_patient: true` on `POST /bookings`. `phone_full` is true when the number
+already holds as many patients as the clinic allows (3; 6 at a children's
+clinic): a new one is then refused with `PHONE_FULL` (422). Several patients
+on one number is a per-clinic platform switch, off by default: without it a
+number holds one patient as before, `phone_full` is true once it has one,
+and `new_patient` is ignored (the number's patient is booked).
 
 `INVALID_PHONE_NUMBER` (422) when the number cannot be parsed.
 
@@ -601,7 +621,13 @@ Emergency queue booking, matching the "هل هذا حجز طارىء؟" screen:
 ```
 
 - The patient is created if the phone is new, and reused if it is known — the
-  ID code is generated once and never changes.
+  ID code is generated once and never changes. On a number with several
+  patients, the one whose name matches `patient_name` is booked; when none
+  matches, `PATIENT_NOT_CHOSEN` (409, with `error.details.patients`) asks
+  which, rather than guessing. `new_patient: true` books somebody new on a
+  known number instead (see `POST /patients/lookup`); `PHONE_FULL` (422) when
+  the number is full. One patient on the number is booked whatever the name,
+  as before.
 - `update_patient_name: true` replaces the stored name. Without it a differing
   name is ignored, so a typo cannot quietly rewrite the record.
 - `booking_kind` defaults to `normal`. Normal bookings require `start_time`.
@@ -665,6 +691,77 @@ Changing the phone moves the booking to a different patient.
 
 ---
 
+
+### `GET /calls`
+
+The confirmation calls for a day (`queue.manage`): `?in=0` today, `1`
+tomorrow (default), `2` the day after, at the app's branch. The same list
+as the web calls screen. `FEATURE_DISABLED` (403) at a clinic whose patient
+classes are off (a per-clinic platform switch, off by default; the patient's
+`online_booking.classes_enabled` says which).
+
+- `sections`: `high`, `watch`, `new`, `committed`, in that order, each with
+  a translated `title` and its `rows`. A row has `booking_id`, `start_time`,
+  `visit_type`, `patient` (with the full `phone` for the call button),
+  `class`, `summary`, `action` (`{value, display}` or null) and `notes`
+  (each `{value, display}`), and `shares_slot_with` (set on the second
+  booking of a shared slot).
+- `risky_windows`: runs of two or more high-risk bookings in a row, with
+  `from`, `to` and their `booking_ids`: times the doctor may be left
+  waiting with nobody to see.
+
+```json
+{
+  "date": { "value": "2026-12-08", "display": "8 ديسمبر 2026" },
+  "total": 4,
+  "sections": [
+    {
+      "key": "high",
+      "title": "غير ملتزمين — مكالمة الصبح",
+      "rows": [
+        {
+          "booking_id": 2,
+          "start_time": { "value": "17:00", "display": "5:00 م" },
+          "visit_type": { "id": 1, "name": "كشف" },
+          "patient": {
+            "id": 1, "code": "60001", "name": "عزه السيد حسن",
+            "phone": { "value": "+201814651845", "display": "01814651845" }
+          },
+          "class": { "value": "not_committed", "display": "غير ملتزم" },
+          "summary": "حضور 0 من 1 · عدم حضور 1",
+          "action": { "value": "call_warn_no_show", "display": "مكالمة + تنبيه إن الغياب من غير ما تبلّغ ممكن يمنع الحجز أونلاين" },
+          "notes": [],
+          "shares_slot_with": null
+        }
+      ]
+    },
+    { "key": "watch", "title": "ملتزمين فاتهم ميعاد قبل كده — متابعة", "rows": [] },
+    { "key": "new", "title": "جداد — مكالمة تأكيد", "rows": [] },
+    { "key": "committed", "title": "ملتزمين", "rows": [] }
+  ],
+  "risky_windows": [
+    { "from": { "value": "17:00", "display": "5:00 م" }, "to": { "value": "17:40", "display": "5:40 م" }, "booking_ids": [2, 4] }
+  ]
+}
+```
+
+Full field list, sections, actions and notes:
+[booking-reliability-contract.md](booking-reliability-contract.md#2-get-calls-new).
+
+### Smart overbooking
+
+When a clinic has it on, a slot held by a likely no-show (a patient who is
+not committed, banned, or flagged as a possible duplicate file) takes a
+second booking. Never the first two slots of a period, never two shared
+slots side by side, and at most the clinic's daily cap (4 by default).
+
+- `GET /slots`: such a slot is `is_available: true` with `shared: true`.
+  Show «مشترك»; booking it works like any other slot.
+- Booking: `shares_slot_with` on the second booking is the first one's id.
+  The two are one place in the line (tracking page, TV, WhatsApp turn
+  alert). If both come, the first booked goes in first.
+- The public booking page offers the slot as an ordinary one.
+
 ## 9. Booking Status
 
 Cards are ordered as described under the calendar (§ above): the doctor's
@@ -707,7 +804,7 @@ booked/arrived --no_show--> no_show
 | `BOOKING_NOT_CANCELLABLE` | 400 | Cancelling a booking that is already `done`, `cancelled`, or `no_show` |
 | `BOOKING_NOT_FOUND` | 404 | |
 
-`POST /bookings/{id}/status` takes required `to`. A status never moves before the visit's day (`BOOKING_NOT_TODAY`, 409). A past day can be corrected within the last 7 days — no message is sent and no arrival or call-in time is invented; older is `BOOKING_TOO_OLD` (409). `POST /bookings/{id}/cancel` takes `reason: patient_cancelled` only. `emergency` and `incomplete` are system-set and rejected with `VALIDATION_FAILED`. A booking can be cancelled until it is completed.
+`POST /bookings/{id}/status` takes required `to`. A status never moves before the visit's day (`BOOKING_NOT_TODAY`, 409). A past day can be corrected within the last 7 days — no message is sent and no arrival or call-in time is invented; older is `BOOKING_TOO_OLD` (409). `POST /bookings/{id}/cancel` takes `reason: patient_cancelled` (the patient asked) or `clinic` (the clinic cancelled it; never held against the patient). `emergency` and `incomplete` are system-set and rejected with `VALIDATION_FAILED`. A booking can be cancelled until it is completed.
 
 Cancelling **frees the slot immediately**, whatever the reason.
 
@@ -902,11 +999,15 @@ The patient's page: who she is, a summary, and every visit newest first.
   "online_booking": {
     "allowed": false,
     "blocked_at": { "value": "2026-06-21 05:00:00", "display": "5:00 ص" },
-    "reason": { "value": "no_shows", "display": "تكرار عدم الحضور" },
+    "reason": { "value": "points", "display": "تكرار عدم الحضور أو الإلغاء المتأخر" },
+    "points": 4,
+    "points_threshold": 4,
+    "paused_until": null,
     "counted_no_shows": 2,
     "threshold": 2,
-    "window_days": 30,
-    "rule_enabled": true
+    "window_days": 60,
+    "rule_enabled": true,
+    "classes_enabled": true
   },
   "visits": [
     {
@@ -939,9 +1040,34 @@ A patient can be kept off the **public booking page** (`/{slug}/book`). It
 never affects the app: the clinic books a blocked patient by phone exactly as
 before, and a booking they already have is kept.
 
-- **Automatic:** `threshold` no-shows inside the last `window_days` days (2 in
-  30) block the patient, at a clinic whose rule is on (`rule_enabled`). Every
-  no-show counts, whoever made the booking. `reason.value` is `no_shows`.
+- **Automatic (the reliability rules):** at a clinic whose rules are on
+  (`rule_enabled`), a no-show is 2 points and a late cancel (the patient
+  cancelling under 5 hours before) 1; an early cancel costs nothing. At
+  `points_threshold` points inside the last `window_days` days (4 in 60) the
+  patient is blocked, `reason.value` `points` (older blocks read `no_shows`).
+  Two visits in a row booked by the clinic and attended lift it on their own.
+  Cancels with reason `clinic` or `emergency` never count, nor a cancel
+  followed within 30 minutes by a new booking (a change of time).
+- **Pause:** a late cancel closes the page for 48 hours, a no-show for 72,
+  a third early cancel inside 14 days for 48. `paused_until` says when it
+  ends (null when none); `allowed` stays true, because nothing is stored.
+- `counted_no_shows` and `threshold` (2 no-shows) are kept for older builds;
+  show `points` of `points_threshold`.
+- `reliability`: her class from the last 10 counted bookings (early cancels
+  left out): `very_committed` (3+ attended, 90%+), `committed` (70%+),
+  `not_committed` (under 70%) or `new` (nothing yet), with a one-line
+  `summary` to show as is. Shown whatever `rule_enabled` says. The class
+  is `null` at a clinic without patient classes (`classes_enabled` false,
+  a platform switch that is off by default); the counts and `summary` are
+  still there.
+  `reliability.linked_patients` are her files on other numbers the clinic
+  said are her: the class, points, pauses and ban read them all, and a ban
+  on any of them shows here as hers. `reliability.possible_matches` are
+  files on another number that may be her, not yet decided (decided on the
+  web app's patient page for now). Each has `reasons`: `name` (the same full
+  name, where the clinic has duplicate file alerts on) and/or `device`
+  (booked online from the same browser, where one of the two files is
+  banned or not committed, and the clinic has same-browser detection on).
 - **By hand:** the clinic can block anyone (`reason.value` is `manual`),
   whether the rule is on or not.
 - **Lifting:** the clinic allows them again. No-shows before that moment stop
@@ -950,7 +1076,8 @@ before, and a booking they already have is kept.
 Where to show it:
 
 - `online_booking` on `GET /patients/{id}` — the status, why, and how close the
-  rule is (`counted_no_shows` of `threshold`). Show the switch here.
+  rules are (`points` of `points_threshold`, and `paused_until`). Show the
+  switch here.
 - `online_booking_blocked: true` on every booking's `patient` (queue cards,
   calendar, booking details), on `POST /patients/lookup`'s `patient`, and on
   search results — show a small "ممنوع من الحجز أونلاين" badge.
@@ -1151,6 +1278,9 @@ listing the valid values.
 | `BOOKING_NOT_EDITABLE` | 400 |
 | `INVALID_PHONE_NUMBER` | 422 |
 | `DUPLICATE_PHONE` | 422 |
+| `PHONE_FULL` | 422 |
+| `PATIENT_NOT_CHOSEN` | 409 |
+| `FEATURE_DISABLED` | 403 |
 | `INVALID_STATUS_TRANSITION` | 409 |
 | `BOOKING_NOT_CANCELLABLE` | 400 |
 | `BOOKING_NOT_CONFIRMABLE` | 409 |

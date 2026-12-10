@@ -226,4 +226,45 @@ class OnlineBookingBlockedFlowTest extends TestCase
             ->call('sendCode')
             ->assertViewHas('stage', 'blocked');
     }
+
+    /** A ban by the points names both reasons. */
+    public function test_a_points_ban_is_explained_as_missed_or_late(): void
+    {
+        $this->patient->update(['online_booking_block_reason' => OnlineBookingBlockReason::POINTS]);
+
+        $this->verified()
+            ->assertViewHas('stage', 'blocked')
+            ->assertSee(__('booking.self_booking.blocked_lead_points'));
+    }
+
+    /**
+     * A pause after a late cancel is silent: the same closed screen with the
+     * clinic's phone, no reason given, and it ends on its own.
+     */
+    public function test_a_pause_after_a_late_cancel_is_silent_and_ends_on_its_own(): void
+    {
+        $this->clinic->update(['no_show_block_enabled' => true]);
+        $this->patient->update(['online_booking_blocked_at' => null, 'online_booking_block_reason' => null]);
+
+        // Cancelled yesterday at 19:00, two hours before a 21:00 visit.
+        Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse('2026-09-02 21:00', 'Africa/Cairo'))
+            ->cancelled()
+            ->create([
+                'patient_id' => $this->patient->id,
+                'cancelled_at' => Carbon::parse('2026-09-02 19:00'),
+                'created_at' => Carbon::parse('2026-08-30 10:00'),
+            ]);
+
+        $this->verified()
+            ->assertViewHas('stage', 'blocked')
+            ->assertSee(__('booking.self_booking.blocked_lead_manual'))
+            ->assertDontSee(__('booking.self_booking.blocked_lead'))
+            ->assertSee('tel:', escape: false);
+
+        // 48 hours after the cancel.
+        Carbon::setTestNow(Carbon::parse('2026-09-04 19:01:00', 'Africa/Cairo'));
+
+        $this->verified()->assertViewHas('stage', 'appointment');
+    }
 }

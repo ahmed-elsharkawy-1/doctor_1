@@ -38,6 +38,7 @@
 
         .online { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.9rem 1rem; margin-bottom: 0.85rem; }
         .online .meta { color: var(--muted); font-size: 0.85rem; margin-top: 0.25rem; }
+        .online.match { border-inline-start: 4px solid var(--warn); }
     </style>
 
     @if ($notice !== null)
@@ -98,11 +99,76 @@
         </div>
     </div>
 
+    {{-- Files on other numbers with the same full name: the secretary says
+         whether they are this patient. Linked files count as one record. --}}
+    @foreach ($matches as $match)
+        <div class="card online match" wire:key="match-{{ $match->id }}" data-possible-match>
+            <div>
+                <div style="font-weight:700">{{ __('reliability.match.title') }}</div>
+                <div class="meta">
+                    <a href="{{ route('app.patients.show', $match) }}">{{ $match->name }}</a>
+                    · {{ $match->code }} · <span dir="ltr">{{ \App\Support\PhoneNumber::tryParse($match->phone)?->national() ?? $match->phone }}</span>
+                    @isset ($matchRecords[$match->id])
+                        @if ($classesOn) · {{ $matchRecords[$match->id]->class->label() }} @endif · {{ $matchRecords[$match->id]->summary() }}
+                    @endisset
+                </div>
+                <div class="meta">
+                    @if (in_array($match->id, $deviceMatchIds, true))
+                        {{ $match->name_key !== null && $match->name_key === $patient->name_key ? __('reliability.match.hint_both') : __('reliability.match.hint_device') }}
+                    @else
+                        {{ __('reliability.match.hint') }}
+                    @endif
+                </div>
+            </div>
+            @if ($canLink)
+                <div style="display:flex;gap:0.4rem">
+                    <button type="button" class="btn btn-sm btn-primary" wire:click="linkFile({{ $match->id }})">
+                        {{ __('reliability.match.same') }}
+                    </button>
+                    <button type="button" class="btn btn-sm" wire:click="separateFile({{ $match->id }})">
+                        {{ __('reliability.match.not_same') }}
+                    </button>
+                </div>
+            @endif
+        </div>
+    @endforeach
+
+    @if ($linkedFiles->isNotEmpty())
+        <div class="card online" data-linked-files>
+            <div>
+                <div style="font-size:0.85rem;color:var(--muted)">{{ __('reliability.match.linked_title') }}</div>
+                @foreach ($linkedFiles as $file)
+                    <div class="meta" wire:key="linked-{{ $file->id }}" style="display:flex;gap:0.5rem;align-items:center;margin-top:0.35rem">
+                        <span>
+                            <a href="{{ route('app.patients.show', $file) }}">{{ $file->name }}</a>
+                            · {{ $file->code }} · <span dir="ltr">{{ \App\Support\PhoneNumber::tryParse($file->phone)?->national() ?? $file->phone }}</span>
+                        </span>
+                        @if ($canLink)
+                            <button type="button" class="btn btn-sm" wire:click="separateFile({{ $file->id }})"
+                                    wire:confirm="{{ __('reliability.match.unlink_confirm') }}">
+                                {{ __('reliability.match.unlink') }}
+                            </button>
+                        @endif
+                    </div>
+                @endforeach
+                <div class="meta">{{ __('reliability.match.linked_hint') }}</div>
+            </div>
+        </div>
+    @endif
+
     {{-- Whether they may book on the public page, and how close the no-show
          rule is to stopping them. --}}
     <div class="card online">
         <div>
             <div style="font-size:0.85rem;color:var(--muted)">{{ __('patient.online_booking.title') }}</div>
+            <div style="margin-top:0.3rem">
+                @if ($onlineBooking['reliability']['class'] !== null)
+                    <span class="pill {{ \App\Enums\PatientClass::from($onlineBooking['reliability']['class']['value'])->pill() }}">{{ $onlineBooking['reliability']['class']['display'] }}</span>
+                    <span class="meta">· {{ $onlineBooking['reliability']['summary'] }}</span>
+                @else
+                    <span class="meta">{{ $onlineBooking['reliability']['summary'] }}</span>
+                @endif
+            </div>
             <div style="margin-top:0.3rem">
                 @if ($onlineBooking['allowed'])
                     <span class="pill">{{ __('patient.online_booking.allowed') }}</span>
@@ -118,9 +184,12 @@
                 @if ($onlineBooking['rule_enabled'])
                     {{ __('patient.online_booking.counted', [
                         'days' => $onlineBooking['window_days'],
-                        'count' => $onlineBooking['counted_no_shows'],
-                        'threshold' => $onlineBooking['threshold'],
+                        'count' => $onlineBooking['points'],
+                        'threshold' => $onlineBooking['points_threshold'],
                     ]) }}
+                    @if ($onlineBooking['allowed'] && $onlineBooking['paused_until'] !== null)
+                        · {{ __('patient.online_booking.paused_until', ['date' => \Illuminate\Support\Carbon::parse($onlineBooking['paused_until']['value'])->format('Y-m-d H:i')]) }}
+                    @endif
                 @else
                     {{ __('patient.online_booking.rule_off') }}
                 @endif

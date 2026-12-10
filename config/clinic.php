@@ -509,17 +509,80 @@ return [
         'require_otp' => (bool) env('CLINIC_SELF_BOOKING_REQUIRE_OTP', true),
 
         /*
-        | Keeping a patient who keeps not turning up off this page.
+        | Booking reliability: what a no-show or a late cancel costs a patient
+        | on this page, at a clinic with `no_show_block_enabled` on (shown to
+        | the clinic as «قواعد الالتزام بالمواعيد»). See
+        | App\Services\V1\Reliability and docs/PLAN-booking-reliability.md.
         |
-        | This many no-shows inside the last `window_days` days blocks the
-        | patient from booking here, at a clinic with `no_show_block_enabled`
-        | on. Every no-show counts, whoever made the booking; the block only
-        | closes this page — the clinic can still book them by phone, and can
-        | lift it (after which only newer no-shows count).
+        | Every rule only closes this page. The clinic books anybody by phone.
         */
-        'no_show_block' => [
-            'threshold' => (int) env('CLINIC_NO_SHOW_BLOCK_COUNT', 2),
-            'window_days' => (int) env('CLINIC_NO_SHOW_BLOCK_DAYS', 30),
+        'reliability' => [
+            // A patient cancel this close to the appointment is "late": the
+            // slot is usually lost. Further ahead it is "early" and costs
+            // nothing, so cancelling stays cheaper than not coming.
+            'late_cancel_hours' => (int) env('CLINIC_LATE_CANCEL_HOURS', 5),
+
+            // A cancel followed by a new booking this soon is a change of
+            // time or visit type, not a real cancel.
+            'rebooked_within_minutes' => 30,
+
+            // A pause on this page after each kind of event.
+            'cooldown_hours' => [
+                'late_cancel' => 48,
+                'no_show' => 72,
+                'repeat_early_cancel' => 48,
+            ],
+
+            // This many early cancels inside `days` days earns the pause above.
+            'repeat_early_cancel' => [
+                'count' => 3,
+                'days' => 14,
+            ],
+
+            // Points per event. Early cancels cost none.
+            'points' => [
+                'no_show' => 2,
+                'late_cancel' => 1,
+            ],
+
+            // `ban_points` inside the last `ban_window_days` days blocks the
+            // patient until the clinic lifts it, or until she comes to
+            // `lift_after_attended` visits in a row booked by the clinic.
+            // Two no-shows still reach it, as the old rule did.
+            // The old no-show rule's variables still count where a server
+            // set them: N no-shows are N × 2 points.
+            'ban_points' => (int) env('CLINIC_BAN_POINTS', env('CLINIC_NO_SHOW_BLOCK_COUNT') !== null ? 2 * (int) env('CLINIC_NO_SHOW_BLOCK_COUNT') : 4),
+            'ban_window_days' => (int) env('CLINIC_BAN_WINDOW_DAYS', env('CLINIC_NO_SHOW_BLOCK_DAYS', 60)),
+            'lift_after_attended' => 2,
+
+            // The class is read from this many of her last counted bookings.
+            'classify_last' => 10,
+
+            // On the call list, a patient who on average arrives this many
+            // minutes after her time is reminded to come on time.
+            'late_arrival_minutes' => 40,
+
+            // How many patients one phone may hold at a clinic, by the
+            // clinic's specialty slug: a husband books for his wife and
+            // mother, a mother for her children.
+            'patients_per_phone' => [
+                'default' => 3,
+                'pediatrics' => 6,
+            ],
+
+            // The calls screen's "risky time windows": this many high-risk
+            // bookings in a row may leave the doctor waiting with nobody.
+            'risky_window_min_bookings' => 2,
+
+            // Smart overbooking (Phase 5): how many slots a day may take a
+            // second booking, when a clinic has it on and no number of its own.
+            // About 3 no-shows a day plus late cancels never refilled.
+            'overbooking' => [
+                'daily_cap' => 4,
+                // Never in the first slots of a period: a pair there pushes
+                // the whole evening late if both come.
+                'skip_first_slots' => 2,
+            ],
         ],
 
         /*

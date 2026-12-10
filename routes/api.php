@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\V1\Patients\UpdateOnlineBookingController;
 use App\Http\Controllers\Api\V1\Patients\UpdatePatientController;
 use App\Http\Controllers\Api\V1\Patients\UpdateWhatsAppConsentController;
 use App\Http\Controllers\Api\V1\Queue\BulkCancellationController;
+use App\Http\Controllers\Api\V1\Queue\CallListController;
 use App\Http\Controllers\Api\V1\Queue\CancelBookingController;
 use App\Http\Controllers\Api\V1\Queue\ConfirmAttendanceController;
 use App\Http\Controllers\Api\V1\Queue\DelayCandidatesController;
@@ -248,6 +249,9 @@ Route::middleware(['auth:sanctum', 'clinic'])->group(function (): void {
             Route::post('confirm-attendance', ConfirmAttendanceController::class)
                 ->name('api.v1.bookings.confirm-attendance');
         });
+
+        // The confirmation calls for a day, riskiest first (booking reliability).
+        Route::get('calls', CallListController::class)->name('api.v1.calls');
 
         // Postpone today: cancels the selected bookings, freeing their slots,
         // and hands back the call list. Broadcast messaging lives under the

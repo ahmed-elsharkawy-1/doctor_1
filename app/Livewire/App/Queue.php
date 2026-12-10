@@ -15,6 +15,9 @@ use App\Services\V1\Queue\BookingStatusService;
 use App\Services\V1\Queue\QueuePosition;
 use App\Services\V1\Queue\QueueSearchService;
 use App\Services\V1\Queue\QueueService;
+use App\Services\V1\Reliability\PatientClassifier;
+use App\Services\V1\Reliability\PatientLinks;
+use App\Services\V1\Reliability\SharedSlots;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\On;
@@ -68,6 +71,14 @@ class Queue extends ClinicComponent
                 $booking->id => $queue->availableActions($booking),
             ])->all(),
             'counts' => $this->counts($bookings),
+            // Each patient's class, read for the whole day in one query.
+            'reliability' => $this->clinic()->reliability_classes_enabled
+                ? app(PatientClassifier::class)->forPatients($this->clinic(), $bookings->pluck('patient_id'))
+                : [],
+            // The same full name on another number, not yet decided.
+            // Two bookings sharing one slot (smart overbooking), both ways.
+            'partners' => SharedSlots::partners($bookings),
+            'possibleMatches' => app(PatientLinks::class)->possibleMatchesFor($this->clinic(), $bookings->pluck('patient')->filter()->unique('id')),
             'cancelReasons' => $queue->selectableCancelReasons(),
             'isToday' => $this->isToday(),
             'matches' => $this->matches(),

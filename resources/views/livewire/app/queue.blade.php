@@ -260,6 +260,26 @@
                                 </div>
                             @endif
 
+                            {{-- How reliable she has been (booking reliability). --}}
+                            @if (isset($reliability[$booking->patient_id]))
+                                @php($record = $reliability[$booking->patient_id])
+                                <div style="margin-top:0.3rem">
+                                    <span class="pill {{ $record->class->pill() }}" title="{{ $record->summary() }}">{{ $record->class->label() }}</span>
+                                </div>
+                            @endif
+
+                            @if (isset($partners[$booking->id]))
+                                <div style="margin-top:0.3rem" data-shared-slot>
+                                    <span class="pill pill-warn">{{ __('app.booking.shared_with', ['name' => $bookings->firstWhere('id', $partners[$booking->id])?->patient?->name]) }}</span>
+                                </div>
+                            @endif
+
+                            @if (isset($possibleMatches[$booking->patient_id]))
+                                <div style="margin-top:0.3rem">
+                                    <a class="pill pill-warn" href="{{ route('app.patients.show', $booking->patient_id) }}">{{ __('reliability.match.pill') }}</a>
+                                </div>
+                            @endif
+
                             {{-- Kept off the public booking page. --}}
                             @if ($booking->patient?->online_booking_blocked_at !== null)
                                 <div style="margin-top:0.3rem">

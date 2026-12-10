@@ -14,6 +14,8 @@ use App\Services\V1\Patients\OnlineBookingService;
 use App\Services\V1\Patients\PatientSearchService;
 use App\Services\V1\Patients\PatientService;
 use App\Services\V1\Patients\WhatsAppConsentService;
+use App\Services\V1\Reliability\PatientClassifier;
+use App\Services\V1\Reliability\PatientLinks;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 
@@ -68,6 +70,15 @@ class PatientProfile extends ClinicComponent
             'whatsApp' => (new WhatsAppConsentResult($patient))->toArray(),
             // Newest first, with who made each one.
             'changes' => $patient->detailChanges()->with('changedBy:id,name')->get(),
+            // Files on other numbers that may be her, and those the clinic
+            // already said are her (booking reliability).
+            'matches' => $matches = app(PatientLinks::class)->possibleMatches($patient),
+            // Those raised by the browser rather than the name say so.
+            'deviceMatchIds' => collect(app(PatientLinks::class)->deviceMatchesFor($this->clinic(), collect([$patient]))[$patient->id] ?? [])->pluck('id')->all(),
+            'matchRecords' => app(PatientClassifier::class)->forPatients($this->clinic(), $matches->pluck('id')),
+            'classesOn' => (bool) $this->clinic()->reliability_classes_enabled,
+            'linkedFiles' => app(PatientLinks::class)->linked($patient),
+            'canLink' => auth()->user()?->hasAbility('bookings.manage') ?? false,
         ])->title($patient->name);
     }
 
@@ -164,6 +175,39 @@ class PatientProfile extends ClinicComponent
 
         $this->notice = __('patient.online_booking.blocked_ok');
         $this->failed = false;
+    }
+
+    /** The secretary: that file on another number is this same patient. */
+    public function linkFile(int $otherId): void
+    {
+        $this->requireAbility('bookings.manage');
+
+        app(PatientLinks::class)->link($this->patient(), $this->otherFile($otherId), auth()->user());
+        // Her record now reads both files: a ban may be reached at once.
+        app(OnlineBookingService::class)->review($this->patient());
+
+        $this->notice = __('reliability.match.linked_ok');
+        $this->failed = false;
+    }
+
+    /** The secretary: a different person, or a link made by mistake. */
+    public function separateFile(int $otherId): void
+    {
+        $this->requireAbility('bookings.manage');
+
+        app(PatientLinks::class)->separate($this->patient(), $this->otherFile($otherId), auth()->user());
+
+        $this->notice = __('reliability.match.separated_ok');
+        $this->failed = false;
+    }
+
+    private function otherFile(int $otherId): Patient
+    {
+        try {
+            return app(PatientSearchService::class)->find($this->clinic(), $otherId);
+        } catch (ApiException) {
+            abort(404);
+        }
     }
 
     /**

@@ -320,6 +320,16 @@ return [
         'change_patient' => 'Change patient',
         'upcoming_warning' => 'Heads up: this patient already has a visit coming up on :day :date at :time (:source). You can still book another if that is what they want.',
         'upcoming_warning_no_time' => 'Heads up: this patient already has a visit coming up on :day :date (:source). You can still book another if that is what they want.',
+        // Patients already on a typed number (several people share one).
+        'on_phone_title' => '{1} This number already has a patient on file. Pick them, or mark the booking as someone new.|[2,*] This number already has :count patients on file. Pick who the visit is for, or mark the booking as someone new.',
+        'on_phone_pick' => 'Pick',
+        'on_phone_new' => 'Someone new on the same number',
+        'on_phone_pick_one' => 'This number has several patients on file. Pick the one this visit is for from the list.',
+        'on_phone_choose' => 'This number has patients under other names. Pick who the visit is for, or tick «Someone new on the same number».',
+        // Smart overbooking: a slot two bookings share.
+        'shared_slot' => 'shared',
+        'shared_slot_hint' => 'A likely no-show’s slot: it takes a second booking. If both come, the one who booked first goes in first.',
+        'shared_with' => 'Shares the slot with :name',
         'upcoming_open' => 'View booking',
         'patient_name' => 'Name',
         'phone' => 'Phone',

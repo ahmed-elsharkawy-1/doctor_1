@@ -16,6 +16,12 @@ enum CancelReason: string
     /** Left mid-visit at end of day — arrived or with_doctor, never completed. */
     case INCOMPLETE = 'incomplete';
 
+    /**
+     * The clinic cancelled it, not the patient (the doctor cannot come, a
+     * booking made by mistake). Never held against the patient.
+     */
+    case CLINIC = 'clinic';
+
     public function label(): string
     {
         return __('booking.cancel_reason.'.$this->value);
@@ -38,7 +44,13 @@ enum CancelReason: string
      */
     public static function selectable(): array
     {
-        return [self::PATIENT_CANCELLED];
+        return [self::PATIENT_CANCELLED, self::CLINIC];
+    }
+
+    /** Whether this cancel is the patient's doing, and so counts against her. */
+    public function isPatients(): bool
+    {
+        return $this === self::PATIENT_CANCELLED;
     }
 
     /**

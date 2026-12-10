@@ -21,6 +21,7 @@ use App\Services\V1\Patients\PatientSearchService;
 use App\Services\V1\Patients\PatientService;
 use App\Services\V1\WaitingList\WaitingListService;
 use App\Support\HeldSlotSession;
+use App\Support\NameKey;
 use App\Support\PhoneNumber;
 use App\Support\Wire;
 use Illuminate\Contracts\View\View;
@@ -52,6 +53,12 @@ class NewBooking extends ClinicComponent
     public string $age = '';
 
     public bool $whatsappOptIn = true;
+
+    /**
+     * The typed number already has patients on it and this is somebody else
+     * (a child, a mother): a file of their own on the same number.
+     */
+    public bool $newPatient = false;
 
     public ?int $visitTypeId = null;
 
@@ -217,6 +224,8 @@ class NewBooking extends ClinicComponent
         return view('livewire.app.new-booking', [
             'visitTypes' => $this->clinic()->visitTypes()->active()->orderBy('name')->get(),
             'patients' => $this->patientResults(),
+            'onPhone' => $this->patientsOnTypedPhone(),
+            'canAddOnPhone' => (bool) $this->clinic()->shared_phones_enabled,
             'days' => app(BookingDaysService::class)->window($this->clinic(), branch: $this->bookingBranch()),
             'branches' => $this->bookableBranches(),
             'bookingBranch' => $this->bookingBranch(),
@@ -255,12 +264,14 @@ class NewBooking extends ClinicComponent
     /** A typed number may be a patient already on file. */
     public function updatedPhone(): void
     {
+        $this->newPatient = false;
         $this->refreshUpcoming();
     }
 
     public function clearPatient(): void
     {
         $this->patientId = null;
+        $this->newPatient = false;
         $this->patientName = '';
         $this->phone = '';
         $this->age = '';
@@ -399,6 +410,20 @@ class NewBooking extends ClinicComponent
     {
         $this->validate();
 
+        // A number already on file under other names: book one of them or
+        // say this is somebody new, never guess which.
+        $onPhone = $this->patientsOnTypedPhone();
+
+        if (! $this->newPatient && $onPhone->isNotEmpty()
+            && $onPhone->first(fn (Patient $patient): bool => NameKey::same($patient->name, $this->patientName)) === null) {
+            $this->notice = $this->clinic()->shared_phones_enabled
+                ? __('app.booking.on_phone_choose')
+                : __('app.booking.on_phone_pick_one');
+            $this->failed = true;
+
+            return;
+        }
+
         try {
             $booking = app(BookingService::class)->create(
                 $this->clinic(),
@@ -408,6 +433,7 @@ class NewBooking extends ClinicComponent
                     phone: $this->patientId === null ? $this->phone : null,
                     age: $this->age === '' ? null : (int) $this->age,
                     whatsappOptIn: $this->whatsappOptIn,
+                    newPatient: $this->patientId === null && $this->newPatient,
                     visitTypeId: (int) $this->visitTypeId,
                     date: $this->date,
                     startTime: $this->isEmergency() ? null : $this->startTime,
@@ -501,7 +527,7 @@ class NewBooking extends ClinicComponent
         // The rebooking link is one-shot: the original is now spoken for, so
         // carrying it into the next booking would only fail.
         $this->reset([
-            'patientSearch', 'patientId', 'patientName', 'phone', 'age',
+            'patientSearch', 'patientId', 'patientName', 'phone', 'age', 'newPatient',
             'startTime', 'notes', 'patientLocation', 'rebookingFor',
             'waitingListEntry', 'waitingListPatient', 'upcoming',
         ]);
@@ -551,6 +577,30 @@ class NewBooking extends ClinicComponent
         ];
     }
 
+    /**
+     * Who is already on the typed number, while no patient is chosen.
+     *
+     * @return Collection<int, Patient>
+     */
+    private function patientsOnTypedPhone(): Collection
+    {
+        if ($this->patientId !== null || trim($this->phone) === '') {
+            return collect();
+        }
+
+        $phone = PhoneNumber::tryParse($this->phone, $this->clinic()->country_code);
+        $onPhone = $phone === null ? collect() : app(PatientService::class)->atPhone($this->clinic(), $phone);
+
+        // One patient per number (shared numbers off): a known number books
+        // its patient, whatever name is typed, as it always did. Several
+        // already there (the switch was on once) still need a pick.
+        if (! $this->clinic()->shared_phones_enabled && $onPhone->count() < 2) {
+            return collect();
+        }
+
+        return $onPhone;
+    }
+
     private function upcomingBooking(): ?Booking
     {
         $clinic = $this->clinic();
@@ -558,9 +608,11 @@ class NewBooking extends ClinicComponent
 
         if ($this->patientId !== null) {
             $patient = $clinic->patients()->whereKey($this->patientId)->first();
+        } elseif ($this->newPatient) {
+            $patient = null;
         } else {
             $phone = trim($this->phone) === '' ? null : PhoneNumber::tryParse($this->phone, $clinic->country_code);
-            $patient = $phone === null ? null : $patients->findByPhone($clinic, $phone);
+            $patient = $phone === null ? null : $patients->findByPhone($clinic, $phone, $this->patientName);
         }
 
         return $patient === null ? null : $patients->visitStillToCome($clinic, $patient);

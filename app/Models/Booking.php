@@ -48,6 +48,8 @@ class Booking extends Model
         'patient_location',
         'source',
         'referral',
+        'device_key',
+        'shares_slot_with',
         'arrived_at',
         'called_in_at',
         'completed_at',
@@ -67,6 +69,8 @@ class Booking extends Model
      */
     protected $hidden = [
         'tracking_token',
+        // Which browser booked: for the clinic's own matching, never sent out.
+        'device_key',
     ];
 
     protected static function booted(): void
@@ -168,6 +172,15 @@ class Booking extends Model
     public function rebookedInto(): BelongsTo
     {
         return $this->belongsTo(self::class, 'rebooked_booking_id');
+    }
+
+    /**
+     * The booking this one shares its slot with (smart overbooking): set on
+     * the second of the two, pointing at the first.
+     */
+    public function sharesSlotWith(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'shares_slot_with');
     }
 
     /** @return HasOne<BookingReview, $this> */

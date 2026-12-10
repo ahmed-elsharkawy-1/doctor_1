@@ -83,7 +83,7 @@ class BookingLifecycleTest extends TestCase
     {
         $this->assertNotContains(CancelReason::INCOMPLETE, CancelReason::selectable());
         $this->assertNotContains(CancelReason::EMERGENCY, CancelReason::selectable());
-        $this->assertSame([CancelReason::PATIENT_CANCELLED], CancelReason::selectable());
+        $this->assertSame([CancelReason::PATIENT_CANCELLED, CancelReason::CLINIC], CancelReason::selectable());
     }
 
     /**

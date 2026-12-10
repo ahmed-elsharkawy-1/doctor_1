@@ -187,16 +187,59 @@ class ClinicForm
                         ->default(true)
                         ->helperText(__('filament.clinic.otp_required_hint')),
 
-                    // Blocks a patient from the public page after repeated
-                    // no-shows. Off until somebody decides this clinic gets
-                    // it; the clinic can still block or allow anyone by hand.
+                    // The reliability rules: pauses and a points ban on the
+                    // public page. Off until somebody decides this clinic gets
+                    // them; the clinic can still block or allow anyone by hand.
                     Toggle::make('no_show_block_enabled')
                         ->label(__('filament.clinic.no_show_block_enabled'))
                         ->default(false)
                         ->helperText(fn (): string => __('filament.clinic.no_show_block_enabled_hint', [
-                            'count' => config('clinic.self_booking.no_show_block.threshold'),
-                            'days' => config('clinic.self_booking.no_show_block.window_days'),
+                            'count' => config('clinic.self_booking.reliability.ban_points'),
+                            'days' => config('clinic.self_booking.reliability.ban_window_days'),
                         ])),
+
+                    // Smart overbooking: a risky patient's slot takes a second
+                    // booking. Off until somebody decides this clinic gets it.
+                    Toggle::make('overbooking_enabled')
+                        ->label(__('filament.clinic.overbooking_enabled'))
+                        ->default(false)
+                        ->live()
+                        ->helperText(__('filament.clinic.overbooking_enabled_hint')),
+
+                    TextInput::make('overbooking_daily_cap')
+                        ->label(__('filament.clinic.overbooking_daily_cap'))
+                        ->numeric()
+                        ->minValue(1)
+                        ->maxValue(20)
+                        ->placeholder((string) config('clinic.self_booking.reliability.overbooking.daily_cap'))
+                        ->visible(fn ($get): bool => (bool) $get('overbooking_enabled'))
+                        ->helperText(fn (): string => __('filament.clinic.overbooking_daily_cap_hint', [
+                            'count' => config('clinic.self_booking.reliability.overbooking.daily_cap'),
+                        ])),
+
+                    // The rest of booking reliability, one switch each. Off
+                    // until somebody decides this clinic gets the feature.
+                    Toggle::make('reliability_classes_enabled')
+                        ->label(__('filament.clinic.reliability_classes_enabled'))
+                        ->default(false)
+                        ->helperText(__('filament.clinic.reliability_classes_enabled_hint')),
+
+                    Toggle::make('duplicate_alerts_enabled')
+                        ->label(__('filament.clinic.duplicate_alerts_enabled'))
+                        ->default(false)
+                        ->helperText(__('filament.clinic.duplicate_alerts_enabled_hint')),
+
+                    Toggle::make('shared_phones_enabled')
+                        ->label(__('filament.clinic.shared_phones_enabled'))
+                        ->default(false)
+                        ->helperText(fn (): string => __('filament.clinic.shared_phones_enabled_hint', [
+                            'count' => config('clinic.self_booking.reliability.patients_per_phone.default'),
+                        ])),
+
+                    Toggle::make('device_detection_enabled')
+                        ->label(__('filament.clinic.device_detection_enabled'))
+                        ->default(false)
+                        ->helperText(__('filament.clinic.device_detection_enabled_hint')),
 
                     // The waiting list for a full day. Off until somebody
                     // decides this clinic gets it; the cap is "the count of

@@ -103,6 +103,13 @@ class WhatsAppMessagingService
     /** Cancel tapped inside the clinic's cutoff: refused, with the phone. */
     public const REMINDER_CANCEL_REFUSED_KEY = 'appointment_reminder_cancel_refused';
 
+    /**
+     * A reply that quotes no message, from a number with open visits for
+     * several patients: nothing changed, they are asked to answer the
+     * visit's own message.
+     */
+    public const REMINDER_WHICH_KEY = 'appointment_reminder_which';
+
     /** The free-text reply to a patient who sent «إيقاف». */
     public const OPT_OUT_REPLY_KEY = 'whatsapp_opt_out_reply';
 
@@ -506,6 +513,18 @@ class WhatsAppMessagingService
                 'minutes' => __('messages.minutes', ['count' => $clinic->whatsAppCancelCutoffMinutes()]),
                 'phone' => $this->clinicPhone($clinic, $booking),
             ],
+        ));
+    }
+
+    /**
+     * The free text after a reply that could be about more than one visit on
+     * this number (a mother and her children). Nothing was changed.
+     */
+    public function sendReminderWhichOne(Clinic $clinic, Booking $booking): ?OutboundMessage
+    {
+        return $this->queueText($clinic, $booking, self::REMINDER_WHICH_KEY, __(
+            'messages.reminder_follow_up.which_one',
+            ['phone' => $this->clinicPhone($clinic, $booking)],
         ));
     }
 

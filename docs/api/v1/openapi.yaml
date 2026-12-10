@@ -664,6 +664,29 @@ paths:
         "409": { description: "`TEAM_MEMBER_IS_OWNER`" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /calls:
+    get:
+      tags: [Status]
+      summary: The confirmation calls for a day, riskiest first
+      description: |
+        Booking reliability. Every booking still to come at the app's branch
+        on today (`in=0`), tomorrow (`in=1`, the default) or the day after
+        (`in=2`), in four sections: `high` (not committed or banned),
+        `watch` (committed, missed before), `new` (nothing on record) and
+        `committed`. Each row has the patient's `class`, a `summary`, the
+        `action` to take (null when there is nothing to do) and `notes`
+        (`check_visit_type`, `message_failed`, `blocked`, `possible_match`,
+        `shared_phone_risky`, `shared_slot`). `risky_windows` are runs of
+        two or more high-risk bookings in a row: times the doctor may be
+        left waiting. The same list as the web app's calls screen. Needs
+        `queue.manage`.
+      operationId: listCalls
+      parameters:
+        - { name: in, in: query, schema: { type: integer, minimum: 0, maximum: 2, default: 1 } }
+      responses:
+        "200": { $ref: "#/components/responses/ConfirmationCallsResponse" }
+        "403": { description: "Missing `queue.manage`, or `FEATURE_DISABLED`: the clinic's patient classes are off (a per-clinic platform switch)" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
   /emergency/branches:
     get:
       tags: [Emergency]
@@ -1275,10 +1298,17 @@ paths:
           description: |
             `SLOT_UNAVAILABLE`, `SLOT_OUTSIDE_WORKING_HOURS`,
             `CLINIC_CLOSED_THAT_DAY` or `SLOT_OUTSIDE_WINDOW`.
+            `PATIENT_NOT_CHOSEN` when several patients share the number and
+            `patient_name` is none of them (no `new_patient`):
+            `error.details.patients` lists them.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
-        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "422":
+          description: "`VALIDATION_FAILED`, or `PHONE_FULL` when `new_patient` would go over the number's limit."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
   /bookings/{booking}:
     parameters:
@@ -1373,8 +1403,12 @@ paths:
               properties:
                 reason:
                   type: string
-                  enum: [patient_cancelled]
+                  enum: [patient_cancelled, clinic]
                   description: |
+                    `patient_cancelled`: the patient asked; it counts against
+                    her (a late cancel, under 5 hours before, is 1 point).
+                    `clinic`: the clinic cancelled (the doctor cannot come,
+                    booked by mistake); never counts against the patient.
                     `emergency` is set by the postpone flow and `incomplete` by
                     the nightly job; both are rejected here.
                   example: patient_cancelled
@@ -1831,6 +1865,10 @@ paths:
                 patient_id: { type: integer, description: "An existing patient. Or send `patient_name` and `phone`." }
                 patient_name: { type: string, maxLength: 255, description: "Required without `patient_id`." }
                 phone: { type: string, maxLength: 32, description: "Required without `patient_id`." }
+                new_patient:
+                  type: boolean
+                  default: false
+                  description: "Somebody new on a number that already has patients, as on `POST /bookings`: `PHONE_FULL` (422) when the number is full. Without it, several patients on the number and none named is `PATIENT_NOT_CHOSEN` (409). Ignored where the clinic does not share numbers."
                 visit_type_id: { type: integer, description: "Required: whether the day is full depends on it. Must be an active visit type." }
             example:
               date: "2026-09-03"
@@ -1879,11 +1917,14 @@ paths:
             `WAITING_LIST_DAY_NOT_FULL` (that visit type still has a free slot
             that day), `WAITING_LIST_CLOSED`, `WAITING_LIST_FULL`,
             `WAITING_LIST_ALREADY_BOOKED` or `WAITING_LIST_LEFT_TOO_OFTEN`.
+            `PATIENT_NOT_CHOSEN` when several patients share the number and
+            `patient_name` is none of them (no `new_patient`):
+            `error.details.patients` lists them.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
         "422":
-          description: "Validation failed, `INVALID_PHONE_NUMBER`, or `WAITING_LIST_OUTSIDE_ADD_WINDOW` (past the week ahead)"
+          description: "Validation failed, `INVALID_PHONE_NUMBER`, `WAITING_LIST_OUTSIDE_ADD_WINDOW` (past the week ahead), or `PHONE_FULL` when `new_patient` would go over the number's limit"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -2553,6 +2594,16 @@ components:
                       items:
                         type: array
                         items: { $ref: "#/components/schemas/CallListRow" }
+    ConfirmationCallsResponse:
+      description: OK
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/SuccessEnvelope"
+              - type: object
+                properties:
+                  data: { $ref: "#/components/schemas/ConfirmationCalls" }
     WhatsAppDisabled:
       description: |
         `WHATSAPP_DISABLED` — a super admin has switched WhatsApp off for this
@@ -2901,6 +2952,9 @@ components:
               start_time: { $ref: "#/components/schemas/Display" }
               end_time: { $ref: "#/components/schemas/Display" }
               is_available: { type: boolean }
+              shared:
+                type: boolean
+                description: Free only because a likely no-show holds it (smart overbooking); booking it shares the slot. Show «مشترك». Staff app only; the public page never says so.
               after_midnight:
                 type: boolean
                 description: |
@@ -2947,6 +3001,22 @@ components:
             online_booking_blocked:
               type: boolean
               description: Blocked from the public booking page — show a badge.
+        patients:
+          type: array
+          description: |
+            Everyone on the number, oldest first; empty when not found. Several
+            people (a mother and her children) can share one phone, each with
+            their own file. `patient` is the one matching the typed name, or
+            else the newest.
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              code: { type: string }
+              name: { type: string }
+        phone_full:
+          type: boolean
+          description: The number holds as many patients as the clinic allows; booking someone new on it is refused with `PHONE_FULL`. At a clinic without shared numbers (a per-clinic platform switch, off by default) a number holds one patient, so this is true as soon as it has one.
         is_returning: { type: boolean }
         name_conflict:
           type: boolean
@@ -2999,6 +3069,20 @@ components:
         whatsapp_opt_in:
           type: boolean
           description: Defaults true for new patients; no WhatsApp message is sent without consent.
+        new_patient:
+          type: boolean
+          default: false
+          description: |
+            Book somebody not yet on file on a number that already has
+            patients (a child on the mother's phone): a new file under
+            `patient_name`. Without it a known number books the patient whose
+            name matches; with several on the number and none named, the
+            booking is refused with `PATIENT_NOT_CHOSEN` (409, listing them in
+            `error.details.patients`). One patient on the number is booked
+            whatever the name. `PHONE_FULL` (422) when the number already holds
+            as many patients as the clinic allows. Ignored at a clinic without
+            shared numbers (a per-clinic platform switch, off by default): a
+            known number then books its patient.
         visit_type_id: { type: integer, example: 1 }
         date: { type: string, format: date, example: "2026-08-08" }
         booking_kind:
@@ -3049,6 +3133,7 @@ components:
         id: { type: integer }
         status: { $ref: "#/components/schemas/Display" }
         cancel_reason:
+          description: "`patient_cancelled`, `clinic` (new: the clinic cancelled, never held against the patient), `emergency` or `incomplete`. Null unless cancelled."
           oneOf:
             - allOf: [{ $ref: "#/components/schemas/Display" }]
             - type: "null"
@@ -3065,6 +3150,12 @@ components:
             self-booked visit is `booked` like any other and needs no
             approval from the clinic to become real. Informational — it
             drives a badge and a filter, never a rule.
+        shares_slot_with:
+          type: [integer, "null"]
+          description: |
+            Smart overbooking: the id of the booking this one shares its slot
+            with, set on the second of the two. The pair is one place in the
+            line; if both come, the first booked goes in first.
         patient_response:
           oneOf:
             - allOf: [{ $ref: "#/components/schemas/Display" }]
@@ -3438,18 +3529,139 @@ components:
         blocked_at:
           oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
         reason:
-          description: "`no_shows` (the automatic rule) or `manual` (the clinic). Null while allowed."
+          description: "`points` (the reliability rules), `no_shows` (blocks from before points) or `manual` (the clinic). Null while allowed."
           oneOf:
             - allOf: [{ $ref: "#/components/schemas/Display" }]
             - type: "null"
+        points:
+          type: integer
+          description: Points the rules count now (no-show 2, late cancel 1) — inside the window and after the last lift.
+        points_threshold: { type: integer, example: 4 }
+        paused_until:
+          description: When a short pause after a late cancel or a no-show ends. Null when none; `allowed` stays true.
+          oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
         counted_no_shows:
           type: integer
-          description: No-shows the rule counts now — inside the window and after the last lift.
-        threshold: { type: integer, example: 2 }
-        window_days: { type: integer, example: 30 }
+          description: Kept for older builds. No-shows inside the window and after the last lift.
+        threshold: { type: integer, example: 2, description: Kept for older builds. No-shows that alone reach the ban. }
+        window_days: { type: integer, example: 60 }
         rule_enabled:
           type: boolean
-          description: Whether no-shows block automatically at this clinic. A hand block applies either way.
+          description: Whether the reliability rules apply at this clinic. A hand block applies either way.
+        classes_enabled:
+          type: boolean
+          description: Whether this clinic shows patient classes and the calls screen (a per-clinic platform switch, off by default).
+        reliability:
+          type: object
+          description: The patient's record, from the last 10 counted bookings (early cancels left out). Shown whatever `rule_enabled` says.
+          properties:
+            class:
+              description: "`very_committed`, `committed`, `not_committed` or `new`. Null when `classes_enabled` is false."
+              oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
+            summary: { type: string, example: "حضور 2 من 3 · عدم حضور 1" }
+            attended: { type: integer }
+            no_shows: { type: integer }
+            late_cancels: { type: integer }
+            early_cancels: { type: integer }
+            rate:
+              description: Attended out of counted, 0–100. Null for a new patient.
+              oneOf: [{ type: integer }, { type: "null" }]
+            average_delay_minutes:
+              description: How late she arrives on average (negative is early). Null when unknown.
+              oneOf: [{ type: integer }, { type: "null" }]
+            linked_patients:
+              type: array
+              description: Her other files (other numbers) the clinic said are the same person. The class, points, pauses and ban read all of them.
+              items: { $ref: "#/components/schemas/LinkedPatientFile" }
+            possible_matches:
+              type: array
+              description: |
+                Files on another number that may be the same patient, not yet
+                decided: the same full name, or booked online from the same
+                browser where one of the two files is banned or not committed.
+                Decided on the web app's patient page for now.
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/LinkedPatientFile" }
+                  - type: object
+                    properties:
+                      reasons:
+                        type: array
+                        items: { type: string, enum: [name, device] }
+
+    ConfirmationCalls:
+      type: object
+      description: The day's confirmation calls (GET /calls). See booking-reliability-contract.md.
+      properties:
+        date: { $ref: "#/components/schemas/Display" }
+        total: { type: integer, description: Rows across all sections. }
+        sections:
+          type: array
+          description: Always all four, in this order. A section may have no rows.
+          items:
+            type: object
+            properties:
+              key: { type: string, enum: [high, watch, new, committed] }
+              title: { type: string, description: Translated heading; show as is. }
+              rows:
+                type: array
+                items: { $ref: "#/components/schemas/ConfirmationCallRow" }
+        risky_windows:
+          type: array
+          description: Runs of two or more high-risk bookings in a row, in time order.
+          items:
+            type: object
+            properties:
+              from: { $ref: "#/components/schemas/Display" }
+              to:
+                description: The end of the last booking in the run.
+                allOf: [{ $ref: "#/components/schemas/Display" }]
+              booking_ids: { type: array, items: { type: integer } }
+
+    ConfirmationCallRow:
+      type: object
+      properties:
+        booking_id: { type: integer }
+        start_time:
+          oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
+        visit_type:
+          oneOf:
+            - type: object
+              properties:
+                id: { type: integer }
+                name: { type: string }
+            - type: "null"
+        patient:
+          type: object
+          properties:
+            id: { type: integer }
+            code: { type: string }
+            name: { type: string }
+            phone:
+              description: The full number, for the call button.
+              oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
+        class:
+          description: "`very_committed`, `committed`, `not_committed` or `new`."
+          allOf: [{ $ref: "#/components/schemas/Display" }]
+        summary: { type: string, example: "حضور 0 من 1 · عدم حضور 1" }
+        action:
+          description: "What to do: `call`, `call_warn_no_show`, `call_warn_late_cancel`, `confirm_call` or `remind_on_time`. Null when nothing is needed."
+          oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
+        notes:
+          type: array
+          description: "`check_visit_type`, `message_failed`, `blocked`, `shared_phone_risky`, `shared_slot`, `possible_match`."
+          items: { $ref: "#/components/schemas/Display" }
+        shares_slot_with:
+          type: [integer, "null"]
+          description: Set on the second booking of a shared slot.
+
+    LinkedPatientFile:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        code: { type: string }
+        phone: { $ref: "#/components/schemas/Display" }
 
     WhatsAppConsent:
       type: object

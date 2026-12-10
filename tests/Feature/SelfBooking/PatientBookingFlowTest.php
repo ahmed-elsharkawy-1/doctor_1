@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\SelfBooking;
 
+use App\Enums\ApiErrorCode;
 use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
 use App\Enums\DayOfWeek;
+use App\Enums\OnlineBookingBlockReason;
+use App\Exceptions\ApiException;
 use App\Livewire\Patient\BookVisit;
 use App\Models\Booking;
 use App\Models\OutboundMessage;
@@ -13,10 +16,12 @@ use App\Models\SlotHold;
 use App\Models\VisitType;
 use App\Services\Messaging\OtpSender;
 use App\Services\Messaging\ZadxOtpSender;
+use App\Services\V1\Booking\BookingService;
 use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Booking\Slot;
 use App\Services\V1\Booking\SlotAvailabilityService;
 use App\Services\V1\Booking\SlotHoldService;
+use App\Support\BookingDevice;
 use App\Support\HeldSlotSession;
 use Database\Seeders\MessageTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -110,6 +115,28 @@ class PatientBookingFlowTest extends TestCase
         $this->assertNull($booking->created_by);
         $this->assertSame(self::E164, $booking->patient->phone);
         $this->assertSame('فاطمة عبد الرحمن', $booking->patient->name);
+    }
+
+    public function test_an_online_booking_records_the_browser(): void
+    {
+        $this->clinic->update(['device_detection_enabled' => true]);
+
+        $page = Livewire::withCookie(BookingDevice::COOKIE, str_repeat('b', 40))
+            ->test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->call('start')
+            ->set('name', 'فاطمة عبد الرحمن')
+            ->set('phone', self::PHONE)
+            ->call('sendCode')
+            ->set('code', $this->sender->lastCode())
+            ->call('verifyCode')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $key = Booking::firstOrFail()->device_key;
+
+        $this->assertNotNull($key);
+        $this->assertNotSame(str_repeat('b', 40), $key);
     }
 
     public function test_the_finished_booking_offers_its_tracking_page(): void
@@ -295,6 +322,7 @@ class PatientBookingFlowTest extends TestCase
         $patient = Patient::factory()->create([
             'clinic_id' => $this->clinic->id,
             'phone' => self::E164,
+            'name' => 'فاطمة عبد الرحمن',
         ]);
 
         Booking::factory()->forClinic($this->clinic)->cancelled()
@@ -1146,6 +1174,237 @@ class PatientBookingFlowTest extends TestCase
         )]);
 
         $this->app->instance(OtpSender::class, new ZadxOtpSender);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Several patients on one number
+    |--------------------------------------------------------------------------
+    */
+
+    private function onPhone(string $name): Patient
+    {
+        return Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'phone' => self::E164,
+            'name' => $name,
+        ]);
+    }
+
+    public function test_a_name_not_on_the_number_asks_who_is_booking(): void
+    {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
+        $mother = $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->assertViewHas('stage', 'who')
+            ->assertSee(__('booking.self_booking.who_title'))
+            ->assertSee($mother->name)
+            ->assertSee(__('booking.self_booking.who_new', ['name' => 'فاطمة عبد الرحمن']));
+    }
+
+    /** Shared numbers off (the default): the number's patient books, as before. */
+    public function test_without_shared_numbers_the_numbers_patient_books_whatever_the_name(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $this->assertSame($mother->id, Booking::firstOrFail()->patient_id);
+        $this->assertSame(1, Patient::count());
+    }
+
+    /** Switched off on a number that already holds several: ask, never guess, and offer nobody new. */
+    public function test_without_shared_numbers_a_number_with_several_still_asks_who(): void
+    {
+        $this->onPhone('منى أحمد علي');
+        $this->onPhone('يوسف محمد حسن');
+
+        $this->verified()
+            ->assertViewHas('stage', 'who')
+            ->assertDontSee(__('booking.self_booking.who_new', ['name' => 'فاطمة عبد الرحمن']));
+    }
+
+    public function test_without_shared_numbers_the_typed_name_picks_among_several(): void
+    {
+        $this->onPhone('منى أحمد علي');
+        $named = $this->onPhone('فاطمة عبد الرحمن');
+
+        $this->verified()
+            ->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $this->assertSame($named->id, Booking::firstOrFail()->patient_id);
+    }
+
+    public function test_picking_the_patient_on_file_books_under_that_file(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->call('choosePatient', $mother->id)
+            ->assertSet('name', $mother->name)
+            ->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $this->assertSame($mother->id, Booking::firstOrFail()->patient_id);
+        $this->assertSame(1, Patient::count());
+    }
+
+    public function test_someone_new_gets_their_own_file_on_the_same_number(): void
+    {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
+        $mother = $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->call('chooseNewPatient')
+            ->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $patient = Booking::firstOrFail()->patient;
+
+        $this->assertNotSame($mother->id, $patient->id);
+        $this->assertSame('فاطمة عبد الرحمن', $patient->name);
+        $this->assertSame(self::E164, $patient->phone);
+    }
+
+    public function test_a_typed_name_already_on_the_number_skips_the_question(): void
+    {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
+        $this->onPhone('منى أحمد علي');
+        // Typed with a hamza-less alef and a different spacing.
+        $child = $this->onPhone('فاطمه عبد الرحمن');
+
+        $this->verified()->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $this->assertSame($child->id, Booking::firstOrFail()->patient_id);
+    }
+
+    public function test_a_full_number_offers_no_new_name(): void
+    {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
+        config(['clinic.self_booking.reliability.patients_per_phone' => ['default' => 1]]);
+        $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->assertViewHas('stage', 'who')
+            ->assertDontSee(__('booking.self_booking.who_new', ['name' => 'فاطمة عبد الرحمن']))
+            ->assertSee(__('booking.self_booking.who_full'))
+            ->call('chooseNewPatient')
+            ->assertSet('failed', true)
+            ->assertViewHas('stage', 'who');
+    }
+
+    public function test_skipping_the_question_on_a_shared_number_is_refused(): void
+    {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
+        $this->onPhone('منى أحمد علي');
+        $this->onPhone('يوسف محمد حسن');
+
+        $this->verified()
+            ->assertViewHas('stage', 'who')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', true);
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_a_patient_from_another_number_cannot_be_chosen(): void
+    {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
+        $this->onPhone('منى أحمد علي');
+        $stranger = Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'phone' => '+201099999999',
+            'name' => 'سارة أحمد علي',
+        ]);
+
+        $this->verified()
+            ->call('choosePatient', $stranger->id)
+            ->assertSet('failed', true)
+            ->assertViewHas('stage', 'who');
+    }
+
+    /*
+     * "Somebody new" under a name already on the number lands on that file
+     * (createAtPhone hands it back), so the file's ban must still apply. The
+     * name is the page's own field: it can be put back after the choice.
+     */
+    public function test_someone_new_under_a_banned_patients_name_is_still_refused(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+        $mother->forceFill([
+            'online_booking_blocked_at' => Carbon::parse('2026-09-01 07:00'),
+            'online_booking_block_reason' => OnlineBookingBlockReason::POINTS,
+        ])->save();
+
+        $this->verified()
+            ->call('chooseNewPatient')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->set('name', 'منى احمد علي')
+            ->assertViewHas('stage', 'blocked')
+            ->call('confirm')
+            ->assertSet('failed', true);
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_someone_new_under_a_name_with_a_visit_to_come_is_refused(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+        Booking::factory()->forClinic($this->clinic)
+            ->at(Carbon::parse(self::DAY.' 12:00', $this->clinic->timezone))
+            ->create(['patient_id' => $mother->id]);
+
+        $this->verified()
+            ->call('chooseNewPatient')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->set('name', $mother->name)
+            ->call('confirm')
+            ->assertSet('failed', true);
+
+        $this->assertSame(1, Booking::count());
+    }
+
+    /** A booking that is refused at the last step consents to nothing. */
+    public function test_a_refused_booking_does_not_record_whatsapp_consent(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+        $mother->forceFill(['whatsapp_opt_in_at' => null])->save();
+
+        $this->partialMock(BookingService::class, function ($mock): void {
+            $mock->shouldReceive('create')->andThrow(
+                ApiException::make(ApiErrorCode::SLOT_UNAVAILABLE, 'taken', http: 409),
+            );
+        });
+
+        $this->verified()
+            ->call('choosePatient', $mother->id)
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', true);
+
+        $this->assertNull($mother->fresh()->whatsapp_opt_in_at);
     }
 
     private function verified(): Testable

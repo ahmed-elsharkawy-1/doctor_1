@@ -12,7 +12,7 @@ return [
     ],
 
     'title' => 'Privacy Policy',
-    'updated' => 'Last updated: 22 November 2026',
+    'updated' => 'Last updated: 9 December 2026',
     'switch_language' => 'العربية',
 
     'intro' => 'Thank you for using :brand. We are a booking and management system for clinics: patients book a visit, follow their turn, and receive confirmations and reminders. This policy explains what data we collect, why we collect it, who sees it, and how we protect it. By using the app or the website, you agree to it.',
@@ -31,6 +31,7 @@ return [
                 'When you open your booking-tracking link: the time of its first open, to measure use of the queue link. Page refreshes are not counted again.',
                 'When you book online: the mobile number the verification code is sent to, and your device’s IP address, to prevent abuse. The code is stored encrypted and expires within minutes.',
                 'Clinic team details (doctors and secretaries): name, email, mobile number, role and language. Passwords are stored encrypted.',
+                'On the booking page: a cookie with a random ID for your browser, so the clinic can tell when the same browser books under a different number. It is not shared with anyone, and clearing your cookies removes it.',
                 'When you sign in: a session cookie, your IP address and browser type, to keep you signed in securely.',
             ],
         ],

@@ -20,7 +20,7 @@ class ApplyNoShowBlocksCommand extends Command
                             {--clinic= : Limit to one clinic id}
                             {--dry-run : List who would be blocked, change nothing}';
 
-    protected $description = 'Block patients who already reach the no-show limit, at clinics with the rule on';
+    protected $description = 'Block patients who already reach the ban points, at clinics with the reliability rules on';
 
     public function handle(OnlineBookingService $onlineBooking): int
     {
@@ -38,13 +38,13 @@ class ApplyNoShowBlocksCommand extends Command
             $patients = $onlineBooking->qualifying($clinic);
 
             foreach ($patients as $patient) {
-                $count = $onlineBooking->countedNoShows($patient);
+                $points = $onlineBooking->points($patient);
 
                 if (! $dryRun) {
-                    $onlineBooking->checkAfterNoShow($patient);
+                    $onlineBooking->review($patient);
                 }
 
-                $this->line("clinic {$clinic->id} · patient {$patient->id} · {$patient->code} · {$patient->name} · {$count} no-shows");
+                $this->line("clinic {$clinic->id} · patient {$patient->id} · {$patient->code} · {$patient->name} · {$points} points");
             }
 
             $total += $patients->count();

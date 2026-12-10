@@ -726,6 +726,30 @@ class WaitingListTest extends TestCase
             ->count());
     }
 
+    /** Somebody new on a known number (her child), said with `new_patient`, gets their own file. */
+    public function test_the_secretary_adds_somebody_new_on_a_known_number(): void
+    {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+        $mother = $this->patient('+201077778888', 'منى أحمد علي');
+
+        Sanctum::actingAs($this->secretary);
+
+        $this->postJson('/api/v1/waiting-list', [
+            'date' => self::DAY,
+            'patient_name' => 'يوسف محمد حسن',
+            'phone' => '01077778888',
+            'new_patient' => true,
+            'visit_type_id' => $this->visitType->id,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.patient.name', 'يوسف محمد حسن');
+
+        $entry = WaitingListEntry::query()->sole();
+
+        $this->assertNotSame($mother->id, $entry->patient_id);
+        $this->assertSame('+201077778888', $entry->patient->phone);
+    }
+
     public function test_adding_a_known_patient_twice_hands_back_their_place(): void
     {
         $patient = $this->patient();

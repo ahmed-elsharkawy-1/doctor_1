@@ -71,6 +71,20 @@ class WhatsAppReplyHandler
 
         $booking = $reminder->booking;
 
+        // A reply that quotes no message falls back to the newest reminder to
+        // the number. When the number holds open visits for more than one
+        // patient (a mother and her children), that guess may be somebody
+        // else's visit: change nothing and ask them to answer its own message.
+        if (! $this->quotesAMessage($message) && $this->otherPatientsWaiting($reminder)) {
+            try {
+                $this->messaging->sendReminderWhichOne($booking->clinic, $booking);
+            } catch (Throwable $e) {
+                report($e);
+            }
+
+            return null;
+        }
+
         // Replies are only meaningful while the visit is still merely booked.
         // Arrived, completed, cancelled by the clinic: nothing changes.
         if ($booking->status !== BookingStatus::BOOKED) {
@@ -205,14 +219,54 @@ class WhatsAppReplyHandler
             return $reminder !== null && $this->sameNumber($reminder, $from) ? $reminder : null;
         }
 
-        $reminder = $this->reminderQuery()
+        $toNumber = fn () => $this->reminderQuery()
             ->whereHas('patient', fn ($query) => $query
                 ->where('phone', '+'.$from)
                 ->orWhere('phone', $from))
-            ->latest('id')
-            ->first();
+            ->latest('id');
+
+        // The newest reminder for a visit still booked; a visit already seen
+        // or cancelled is not what a reply today is about.
+        $reminder = $toNumber()
+            ->whereHas('booking', fn ($query) => $query->where('status', BookingStatus::BOOKED))
+            ->first()
+            ?? $toNumber()->first();
 
         return $reminder !== null && $this->sameNumber($reminder, $from) ? $reminder : null;
+    }
+
+    /** @param  array<string, mixed>  $message */
+    private function quotesAMessage(array $message): bool
+    {
+        $contextId = $message['context']['id'] ?? null;
+
+        return is_string($contextId) && $contextId !== '';
+    }
+
+    /**
+     * Whether another patient on the same number also has a reminder for a
+     * visit still booked.
+     */
+    private function otherPatientsWaiting(OutboundMessage $reminder): bool
+    {
+        $phone = $reminder->patient?->phone;
+        $person = $reminder->patient?->person_key;
+
+        if ($phone === null) {
+            return false;
+        }
+
+        // The same person at another clinic (one key at every clinic) is not
+        // somebody else: only a different person on the number makes a guess
+        // unsafe.
+        return $this->reminderQuery()
+            ->where('patient_id', '!=', $reminder->patient_id)
+            ->whereHas('patient', fn ($query) => $query->where('phone', $phone)
+                ->when($person !== null, fn ($query) => $query->where(
+                    fn ($query) => $query->whereNull('person_key')->orWhere('person_key', '!=', $person),
+                )))
+            ->whereHas('booking', fn ($query) => $query->where('status', BookingStatus::BOOKED))
+            ->exists();
     }
 
     /**

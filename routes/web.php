@@ -16,6 +16,7 @@ use App\Http\Middleware\EnsureClinicSession;
 use App\Http\Middleware\EnsureReportAccess;
 use App\Http\Middleware\RedirectFormerClinicSlug;
 use App\Livewire\App\BulkCancel;
+use App\Livewire\App\Calls;
 use App\Livewire\App\Delay;
 use App\Livewire\App\Messages;
 use App\Livewire\App\NewBooking;
@@ -174,6 +175,9 @@ Route::prefix('app')->name('app.')->group(function (): void {
         // Postponing a day and the call list it produces (SPEC §4.5).
         Route::get('postpone', Postpone::class)->name('postpone');
         Route::get('rebooking', Rebooking::class)->name('rebooking');
+
+        // Who to call before a day, and why (booking reliability).
+        Route::get('calls', Calls::class)->name('calls');
 
         // Patients asking for a day that is already full.
         Route::get('waiting-list', WaitingList::class)->name('waiting-list');

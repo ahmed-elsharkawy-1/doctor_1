@@ -35,6 +35,7 @@ class StoreWaitingListEntryController extends V1Controller
             phone: $request->validated('phone'),
             // The list of the branch the app is on (ELA-21).
             branch: $this->branch($request),
+            newPatient: $patientId === null && (bool) $request->validated('new_patient', false),
         );
 
         return ApiResponse::success(

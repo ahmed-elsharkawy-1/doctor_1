@@ -16,7 +16,8 @@ class PatientLookupService
     public function lookup(Clinic $clinic, string $phoneInput, ?string $typedName, ?int $visitTypeId): PatientLookupResult
     {
         $phone = $this->patients->parsePhone($clinic, $phoneInput);
-        $patient = $this->patients->findByPhone($clinic, $phone);
+        $atPhone = $this->patients->atPhone($clinic, $phone);
+        $patient = $this->patients->pick($atPhone, $typedName);
 
         if ($patient === null) {
             return PatientLookupResult::notFound($phone);
@@ -36,6 +37,8 @@ class PatientLookupService
             // A warning, never a refusal: a second booking can be what the
             // patient wants. The secretary decides.
             upcomingBooking: $this->patients->visitStillToCome($clinic, $patient),
+            atPhone: $atPhone->all(),
+            phoneFull: $atPhone->count() >= $this->patients->perPhoneCap($clinic),
         );
     }
 

@@ -23,6 +23,8 @@ use App\Services\V1\Patients\PatientService;
 use App\Services\V1\Patients\PhoneVerificationService;
 use App\Services\V1\QrPoster\QrScanService;
 use App\Services\V1\WaitingList\WaitingListService;
+use App\Support\BookingDevice;
+use App\Support\NameKey;
 use App\Support\PhoneNumber;
 use App\Support\VerifiedPhoneSession;
 use Illuminate\Support\Carbon;
@@ -617,19 +619,209 @@ class PatientBookingService
     }
 
     /**
-     * The patient behind the verified number, if the clinic already knows them.
+     * The patient behind the verified number, if the clinic already knows
+     * them: the one chosen on this proof, or the only one on the number.
+     * Null for somebody new, and while several share the number and none
+     * has been chosen (whoChooses() says when to ask).
      */
     public function verifiedPatient(Clinic $clinic): ?Patient
     {
+        $onPhone = $this->patientsOnVerifiedPhone($clinic);
+        $chosen = $this->verified->chosen($clinic);
+
+        return match (true) {
+            $chosen === 'new' => null,
+            is_int($chosen) => $onPhone->firstWhere('id', $chosen),
+            default => $onPhone->count() === 1 ? $onPhone->first() : null,
+        };
+    }
+
+    /**
+     * Everyone on file at the verified number, oldest first. Already E.164:
+     * PhoneVerificationService normalises before it sends, and that is the
+     * string the session holds.
+     *
+     * @return Collection<int, Patient>
+     */
+    public function patientsOnVerifiedPhone(Clinic $clinic): Collection
+    {
         $phone = $this->verifiedPhone($clinic);
 
-        // Already E.164 — PhoneVerificationService normalises before it sends,
-        // and that is the string the session holds. Matching it straight
-        // against the column is what PatientService::findByPhone does anyway,
-        // without a round trip back through the parser.
-        return $phone === null
-            ? null
-            : $clinic->patients()->where('phone', $phone)->first();
+        return $phone === null ? collect() : $this->patients->atPhone($clinic, $phone);
+    }
+
+    /**
+     * Whether the page must ask who is booking. Settles it without asking
+     * when the typed name is one on the number (normalised, so «عزة» finds
+     * «عزه»), or when nobody is on file yet.
+     */
+    public function whoChooses(Clinic $clinic, string $typedName): bool
+    {
+        if ($this->verifiedPhone($clinic) === null) {
+            return false;
+        }
+
+        $chosen = $this->verified->chosen($clinic);
+
+        // One patient per number at this clinic: the number's patient books,
+        // as before shared numbers, whatever name is typed. A number that
+        // already holds several (the switch was on once) is still asked
+        // which of them, never guessed, and offered nobody new.
+        if (! $clinic->shared_phones_enabled) {
+            $onPhone = $this->patientsOnVerifiedPhone($clinic);
+
+            if ($onPhone->count() < 2) {
+                $only = $onPhone->first();
+
+                if ($only !== null && (string) $chosen !== (string) $only->id) {
+                    $this->verified->choose($clinic, $only->id);
+                }
+
+                return false;
+            }
+
+            if ($chosen === 'new') {
+                $this->verified->unchoose($clinic);
+                $chosen = null;
+            }
+        }
+
+        // "Somebody new" under a name already on the number is that patient:
+        // the booking would land on their file anyway (createAtPhone), so
+        // their ban, pause and upcoming visit apply. The name is the page's
+        // own field and can change after the choice, so this is asked again
+        // on every render.
+        if ($chosen === 'new') {
+            $named = $this->namedOnPhone($clinic, $typedName);
+
+            if ($named !== null) {
+                $this->verified->choose($clinic, $named->id);
+            }
+
+            return false;
+        }
+
+        if ($chosen !== null) {
+            return false;
+        }
+
+        $onPhone = $this->patientsOnVerifiedPhone($clinic);
+
+        if ($onPhone->isEmpty()) {
+            return false;
+        }
+
+        $named = $this->namedOnPhone($clinic, $typedName);
+
+        if ($named !== null) {
+            $this->verified->choose($clinic, $named->id);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Who on the verified number is booking: one of the patients on it, or
+     * null for somebody new — refused when the number has no room left.
+     * The id is checked against the number, never taken on trust.
+     */
+    public function choosePatient(Clinic $clinic, ?int $patientId): void
+    {
+        $this->assertVerified($clinic);
+        $onPhone = $this->patientsOnVerifiedPhone($clinic);
+
+        if ($patientId === null) {
+            if ($onPhone->count() >= $this->patients->perPhoneCap($clinic)) {
+                throw ApiException::make(
+                    ApiErrorCode::PHONE_FULL,
+                    __('patient.phone_full', ['count' => $this->patients->perPhoneCap($clinic)]),
+                    http: 422,
+                );
+            }
+
+            $this->verified->choose($clinic, 'new');
+
+            return;
+        }
+
+        if ($onPhone->firstWhere('id', $patientId) === null) {
+            throw ApiException::make(ApiErrorCode::PATIENT_NOT_FOUND, __('patient.not_found'), http: 404);
+        }
+
+        $this->verified->choose($clinic, $patientId);
+    }
+
+    /** Whether this number has room for one more patient. */
+    public function phoneHasRoom(Clinic $clinic): bool
+    {
+        return $this->patientsOnVerifiedPhone($clinic)->count() < $this->patients->perPhoneCap($clinic);
+    }
+
+    /**
+     * Who a booking or a waiting-list place is for: the verified patient, or
+     * null for somebody new. A request that skipped the "who is booking"
+     * screen on a shared number is refused rather than guessed.
+     */
+    private function bookingPatient(Clinic $clinic): ?Patient
+    {
+        $patient = $this->verifiedPatient($clinic);
+
+        if ($patient !== null || $this->verified->chosen($clinic) === 'new' || $this->patientsOnVerifiedPhone($clinic)->isEmpty()) {
+            return $patient;
+        }
+
+        throw ApiException::make(ApiErrorCode::PATIENT_NOT_CHOSEN, __('patient.not_chosen'), http: 409);
+    }
+
+    /**
+     * The file a booking under this name really lands on. "Somebody new" whose
+     * name is already on the number is that patient (createAtPhone hands back
+     * the file it matches), so the guards ask about them, not about nobody.
+     */
+    private function bookingTarget(Clinic $clinic, string $name): ?Patient
+    {
+        return $this->bookingPatient($clinic) ?? $this->namedOnPhone($clinic, $name);
+    }
+
+    /** The patient on the verified number with this name (normalised), if any. */
+    private function namedOnPhone(Clinic $clinic, string $name): ?Patient
+    {
+        if (trim($name) === '') {
+            return null;
+        }
+
+        return $this->patientsOnVerifiedPhone($clinic)
+            ->first(fn (Patient $patient): bool => NameKey::same($patient->name, $name));
+    }
+
+    /**
+     * Refuses a booking or a waiting-list place for a patient who is held
+     * back, or who already has a visit to come. Asked about the file the
+     * request lands on, whatever the page showed.
+     */
+    private function assertMayBook(Clinic $clinic, ?Patient $patient): void
+    {
+        if ($patient === null) {
+            return;
+        }
+
+        if ($this->onlineBooking->isHeldBack($patient)) {
+            throw ApiException::make(
+                ApiErrorCode::ONLINE_BOOKING_BLOCKED,
+                $this->blockedMessageFor($patient),
+                http: 403,
+            );
+        }
+
+        if ($this->patients->upcomingBooking($clinic, $patient) !== null) {
+            throw ApiException::make(
+                ApiErrorCode::BOOKING_NOT_EDITABLE,
+                __('booking.self_booking.already_booked'),
+                http: 409,
+            );
+        }
     }
 
     /**
@@ -651,28 +843,44 @@ class PatientBookingService
     }
 
     /**
-     * Whether the patient behind the verified number may not book here — too
-     * many no-shows, or blocked by the clinic. Asked only once the number is
+     * Whether the patient behind the verified number may not book here —
+     * banned by the reliability rules or by the clinic, or inside a short
+     * pause after a late cancel or a no-show. Asked only once the number is
      * proved, so typing somebody's number reveals nothing.
      */
     public function isBlocked(Clinic $clinic): bool
     {
         $patient = $this->verifiedPatient($clinic);
 
-        return $patient !== null && $this->onlineBooking->isBlocked($patient);
+        return $patient !== null && $this->onlineBooking->isHeldBack($patient);
     }
 
     /**
-     * What a blocked patient is told. The reason is named when it is their
-     * no-shows; a block the clinic set by hand is not explained for it.
+     * What a blocked patient is told. A ban by the rules names its reason; a
+     * block by hand and a pause are not explained (a pause is silent: nothing
+     * to argue with, and no reason to try another number). Every screen
+     * offers the clinic's phone.
      */
     public function blockedMessage(Clinic $clinic): string
     {
-        $reason = $this->verifiedPatient($clinic)?->online_booking_block_reason;
+        $patient = $this->verifiedPatient($clinic);
 
-        return $reason === OnlineBookingBlockReason::MANUAL
+        return $patient === null
             ? __('booking.self_booking.blocked_lead_manual')
-            : __('booking.self_booking.blocked_lead');
+            : $this->blockedMessageFor($patient);
+    }
+
+    private function blockedMessageFor(Patient $patient): string
+    {
+        if (! $this->onlineBooking->isBlocked($patient)) {
+            return __('booking.self_booking.blocked_lead_manual');
+        }
+
+        return match ($this->onlineBooking->blockReason($patient)) {
+            OnlineBookingBlockReason::NO_SHOWS => __('booking.self_booking.blocked_lead'),
+            OnlineBookingBlockReason::POINTS => __('booking.self_booking.blocked_lead_points'),
+            default => __('booking.self_booking.blocked_lead_manual'),
+        };
     }
 
     /*
@@ -761,15 +969,11 @@ class PatientBookingService
         $this->onlineClosedDays->assertOpen($clinic, $date);
         $this->assertSelfBookable($clinic, $visitTypeId);
 
-        $existing = $this->upcomingBooking($clinic);
-
-        if ($existing !== null) {
-            throw ApiException::make(
-                ApiErrorCode::BOOKING_NOT_EDITABLE,
-                __('booking.self_booking.already_booked'),
-                http: 409,
-            );
-        }
+        // The verified number and the choice made on it are the identity; a
+        // name only creates a patient the clinic does not know yet, or names
+        // one already on the number (bookingTarget).
+        $patient = $this->bookingTarget($clinic, $name);
+        $this->assertMayBook($clinic, $patient);
 
         $version = $this->confirmVersion($clinic, $date, $startTime, $branch);
 
@@ -777,13 +981,10 @@ class PatientBookingService
             throw new BookingConfirmVersionChanged($version);
         }
 
-        return $this->bookings->create(
+        $booking = $this->bookings->create(
             $clinic,
             new BookingData(
-                patientId: null,
-                // The verified number is the identity, not anything typed on
-                // the last screen. A name is only ever used to create a patient
-                // the clinic does not know yet.
+                patientId: $patient?->id,
                 patientName: trim($name),
                 phone: $phone,
                 age: null,
@@ -797,11 +998,22 @@ class PatientBookingService
                 holdToken: $holdToken,
                 // Read from this browser's session, never from the page.
                 referral: $this->qrScans->referralFor($clinic),
+                newPatient: $patient === null,
+                deviceKey: $clinic->device_detection_enabled ? app(BookingDevice::class)->key() : null,
             ),
             // No account behind a public page.
             actor: null,
             branch: $branch,
         );
+
+        if ($patient !== null) {
+            // They asked us to send them a code and typed it back; that is
+            // consent to be messaged about this visit. Only once it is booked:
+            // a refused booking consents to nothing.
+            $this->patients->grantWhatsAppConsent($patient);
+        }
+
+        return $booking;
     }
 
     /**
@@ -880,16 +1092,10 @@ class PatientBookingService
         $this->onlineClosedDays->assertOpen($clinic, $date);
         $visitType = $this->assertSelfBookable($clinic, $visitTypeId);
 
-        // As in confirm(): one visit still to come is all a patient may have
-        // online. The page shows them that visit before the list; this is
-        // for a request that skipped the page.
-        if ($this->upcomingBooking($clinic) !== null) {
-            throw ApiException::make(
-                ApiErrorCode::BOOKING_NOT_EDITABLE,
-                __('booking.self_booking.already_booked'),
-                http: 409,
-            );
-        }
+        // As in confirm(): held back, or one visit still to come, refuses the
+        // list too — asked about the file the place would land on.
+        $target = $this->bookingTarget($clinic, $name);
+        $this->assertMayBook($clinic, $target);
 
         $availability = $this->availability($clinic, $visitType, $date, branch: $branch);
 
@@ -901,13 +1107,11 @@ class PatientBookingService
             );
         }
 
-        // As in confirm(): the verified number is the identity, and a name
-        // only ever creates a patient the clinic does not know yet.
-        $patient = $this->patients->findOrCreate(
-            $clinic,
-            trim($name),
-            $this->patients->parsePhone($clinic, $phone),
-        );
+        // As in confirm(): the verified number and the choice made on it are
+        // the identity, and a name only ever creates a patient the clinic
+        // does not know yet.
+        $patient = $target
+            ?? $this->patients->createAtPhone($clinic, trim($name), $this->patients->parsePhone($clinic, $phone));
 
         return $this->waitingList->join($clinic, $patient, $visitType, $date, BookingSource::PATIENT_WEB, branch: $branch);
     }

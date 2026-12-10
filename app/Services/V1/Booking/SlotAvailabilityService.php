@@ -11,6 +11,7 @@ use App\Models\Clinic;
 use App\Models\ClinicSchedulePeriod;
 use App\Models\SlotHold;
 use App\Models\VisitType;
+use App\Services\V1\Reliability\SharedSlots;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -28,6 +29,8 @@ use Illuminate\Support\Collection;
  */
 class SlotAvailabilityService
 {
+    public function __construct(private readonly SharedSlots $shared) {}
+
     /**
      * @param  string|null  $holdToken  the caller's own slot hold. Everyone
      *                                  else's live holds read as taken; the
@@ -72,14 +75,30 @@ class SlotAvailabilityService
         $taken = $this->takenIntervals($clinic, $date, $ignoreBookingId)
             ->concat($this->heldIntervals($clinic, $date, $holdToken));
 
+        // Smart overbooking: a risky patient's slot takes one more booking.
+        $open = $this->shared->openFor($clinic, $date, $branch, $ignoreBookingId);
+
         $slots = [];
 
         foreach ($schedule->periods as $period) {
             foreach ($this->candidates($clinic, $date, $period, $visitType) as $candidate) {
+                $free = ! $this->overlapsAnything($candidate['start'], $candidate['end'], $taken);
+                $host = $free ? null : ($open[$candidate['start']->format('Y-m-d H:i:s')] ?? null);
+
+                // Shared only if the new visit overlaps nothing but that booking.
+                if ($host !== null && $this->overlapsAnything(
+                    $candidate['start'],
+                    $candidate['end'],
+                    $taken->reject(fn (array $interval): bool => ($interval['booking'] ?? null) === $host),
+                )) {
+                    $host = null;
+                }
+
                 $slots[] = new Slot(
                     startAt: $candidate['start'],
                     endAt: $candidate['end'],
-                    isAvailable: ! $this->overlapsAnything($candidate['start'], $candidate['end'], $taken),
+                    isAvailable: $free || $host !== null,
+                    sharesWith: $host,
                 );
             }
         }
@@ -254,6 +273,7 @@ class SlotAvailabilityService
             ->map(fn (Booking $booking) => [
                 'start' => $this->clinicTime($clinic, $booking->start_at),
                 'end' => $this->clinicTime($clinic, $booking->end_at),
+                'booking' => $booking->id,
             ]);
     }
 

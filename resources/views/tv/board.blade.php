@@ -44,9 +44,16 @@
                     <div class="now"><div class="empty">{{ __('displays.nobody_waiting') }}</div></div>
                 @else
                     <ol>
-                        @foreach ($next as $i => $booking)
-                            @php $who = $label($booking); @endphp
-                            <li><span class="n">{{ $i + 1 }}</span>@if ($who['code'])<span class="code">{{ $who['code'] }}</span>@endif<span class="who">{{ $who['name'] }}</span></li>
+                        @foreach ($next as $i => $row)
+                            {{-- Two bookings sharing a slot are one place: one row. --}}
+                            <li>
+                                <span class="n">{{ $i + 1 }}</span>
+                                @foreach ($row as $booking)
+                                    @if (! $loop->first)<span class="and">·</span>@endif
+                                    @if ($label($booking)['code'])<span class="code">{{ $label($booking)['code'] }}</span>@endif
+                                    <span class="who">{{ $label($booking)['name'] }}</span>
+                                @endforeach
+                            </li>
                         @endforeach
                     </ol>
                     @if ($waiting > $next->count())

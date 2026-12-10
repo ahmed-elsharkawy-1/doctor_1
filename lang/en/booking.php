@@ -64,6 +64,7 @@ return [
         'patient_cancelled' => 'Cancelled by patient',
         'emergency' => 'Emergency',
         'incomplete' => 'Incomplete',
+        'clinic' => 'Cancelled by the clinic',
     ],
 
     // The patient's answer to a WhatsApp reminder. Does not itself change status.
@@ -276,12 +277,21 @@ return [
         'price' => 'Fee',
         'minutes' => ':count min',
         'minutes_count' => '{1} one minute|[2,*] :count minutes',
+        // Several patients on one number: who this booking is for.
+        'who_title' => 'Who is the visit for?',
+        'who_lead' => 'The name you typed is not on this number. Pick who the visit is for, or book for someone new.',
+        'who_on_file' => 'Has a file at the clinic',
+        'who_new' => 'Someone else: :name',
+        'who_new_hint' => 'A new file on the same number',
+        'who_full' => 'This number has reached its limit of names. If the visit is for someone else, call the clinic.',
+        'who_change_number' => 'Another number',
 
         'upcoming_title' => 'You already have an appointment',
         // A patient blocked from booking here — too many no-shows, or the
         // clinic's own decision.
         'blocked_title' => 'Online booking is not available for this number',
         'blocked_lead' => 'Sorry, online booking has been stopped for this number because of repeated missed appointments. Please contact the clinic directly to book.',
+        'blocked_lead_points' => 'Sorry, online booking has been stopped for this number because of repeated missed appointments or cancelling shortly before them. Please contact the clinic directly to book.',
         'blocked_lead_manual' => 'Sorry, online booking is not available for this number right now. Please contact the clinic directly to book.',
         'upcoming_lead' => ':patient already has an appointment with :doctor. You can follow the queue here.',
         'upcoming_change' => 'To change it, contact the clinic.',
