@@ -20,6 +20,8 @@ class Calls extends ClinicComponent
     public function mount(): void
     {
         $this->requireAbility('queue.manage');
+        // Part of the patient classes: no screen at a clinic without them.
+        abort_unless($this->clinic()->reliability_classes_enabled, 404);
         $this->in = max(0, min(2, $this->in));
     }
 

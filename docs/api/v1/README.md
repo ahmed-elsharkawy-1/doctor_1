@@ -583,7 +583,10 @@ or else the newest file on the number — kept for apps that read only
 the secretary pick one, or book someone new on the same number with
 `new_patient: true` on `POST /bookings`. `phone_full` is true when the number
 already holds as many patients as the clinic allows (3; 6 at a children's
-clinic): a new one is then refused with `PHONE_FULL` (422).
+clinic): a new one is then refused with `PHONE_FULL` (422). Several patients
+on one number is a per-clinic platform switch, off by default: without it a
+number holds one patient as before, `phone_full` is true once it has one,
+and `new_patient` is ignored (the number's patient is booked).
 
 `INVALID_PHONE_NUMBER` (422) when the number cannot be parsed.
 
@@ -693,7 +696,9 @@ Changing the phone moves the booking to a different patient.
 
 The confirmation calls for a day (`queue.manage`): `?in=0` today, `1`
 tomorrow (default), `2` the day after, at the app's branch. The same list
-as the web calls screen.
+as the web calls screen. `FEATURE_DISABLED` (403) at a clinic whose patient
+classes are off (a per-clinic platform switch, off by default; the patient's
+`online_booking.classes_enabled` says which).
 
 - `sections`: `high`, `watch`, `new`, `committed`, in that order, each with
   a translated `title` and its `rows`. A row has `booking_id`, `start_time`,
@@ -1001,7 +1006,8 @@ The patient's page: who she is, a summary, and every visit newest first.
     "counted_no_shows": 2,
     "threshold": 2,
     "window_days": 60,
-    "rule_enabled": true
+    "rule_enabled": true,
+    "classes_enabled": true
   },
   "visits": [
     {
@@ -1050,14 +1056,18 @@ before, and a booking they already have is kept.
 - `reliability`: her class from the last 10 counted bookings (early cancels
   left out): `very_committed` (3+ attended, 90%+), `committed` (70%+),
   `not_committed` (under 70%) or `new` (nothing yet), with a one-line
-  `summary` to show as is. Shown whatever `rule_enabled` says.
+  `summary` to show as is. Shown whatever `rule_enabled` says. The class
+  is `null` at a clinic without patient classes (`classes_enabled` false,
+  a platform switch that is off by default); the counts and `summary` are
+  still there.
   `reliability.linked_patients` are her files on other numbers the clinic
   said are her: the class, points, pauses and ban read them all, and a ban
   on any of them shows here as hers. `reliability.possible_matches` are
   files on another number that may be her, not yet decided (decided on the
   web app's patient page for now). Each has `reasons`: `name` (the same full
-  name) and/or `device` (booked online from the same browser, where one of
-  the two files is banned or not committed).
+  name, where the clinic has duplicate file alerts on) and/or `device`
+  (booked online from the same browser, where one of the two files is
+  banned or not committed, and the clinic has same-browser detection on).
 - **By hand:** the clinic can block anyone (`reason.value` is `manual`),
   whether the rule is on or not.
 - **Lifting:** the clinic allows them again. No-shows before that moment stop
@@ -1270,6 +1280,7 @@ listing the valid values.
 | `DUPLICATE_PHONE` | 422 |
 | `PHONE_FULL` | 422 |
 | `PATIENT_NOT_CHOSEN` | 409 |
+| `FEATURE_DISABLED` | 403 |
 | `INVALID_STATUS_TRANSITION` | 409 |
 | `BOOKING_NOT_CANCELLABLE` | 400 |
 | `BOOKING_NOT_CONFIRMABLE` | 409 |

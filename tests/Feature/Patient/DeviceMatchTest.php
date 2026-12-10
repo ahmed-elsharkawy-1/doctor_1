@@ -33,6 +33,7 @@ class DeviceMatchTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-12-09 10:00:00', 'Africa/Cairo'));
 
         $this->setUpClinic();
+        $this->clinic->update(['device_detection_enabled' => true]);
         $this->clinic->update(['slug' => 'dr-sara', 'self_booking_enabled' => true]);
     }
 

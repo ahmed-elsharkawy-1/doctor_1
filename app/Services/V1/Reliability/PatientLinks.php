@@ -146,6 +146,10 @@ final class PatientLinks
      */
     public function deviceMatchesFor(Clinic $clinic, Collection $patients): array
     {
+        if (! $clinic->device_detection_enabled) {
+            return [];
+        }
+
         $ids = $patients->pluck('id')->filter()->unique()->values();
 
         if ($ids->isEmpty()) {
@@ -242,6 +246,11 @@ final class PatientLinks
      */
     private function nameMatchesFor(Clinic $clinic, Collection $patients): array
     {
+        // Off: nothing new is raised; files already linked stay linked.
+        if (! $clinic->duplicate_alerts_enabled) {
+            return [];
+        }
+
         $keys = $patients->pluck('name_key')->filter()->unique()->values();
 
         if ($keys->isEmpty()) {

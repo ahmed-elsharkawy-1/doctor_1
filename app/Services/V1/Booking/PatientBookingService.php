@@ -663,6 +663,18 @@ class PatientBookingService
 
         $chosen = $this->verified->chosen($clinic);
 
+        // One patient per number at this clinic: the number's patient books,
+        // as before shared numbers, whatever name is typed.
+        if (! $clinic->shared_phones_enabled) {
+            $only = $this->patientsOnVerifiedPhone($clinic)->first();
+
+            if ($only !== null && (string) $chosen !== (string) $only->id) {
+                $this->verified->choose($clinic, $only->id);
+            }
+
+            return false;
+        }
+
         // "Somebody new" under a name already on the number is that patient:
         // the booking would land on their file anyway (createAtPhone), so
         // their ban, pause and upcoming visit apply. The name is the page's
@@ -976,7 +988,7 @@ class PatientBookingService
                 // Read from this browser's session, never from the page.
                 referral: $this->qrScans->referralFor($clinic),
                 newPatient: $patient === null,
-                deviceKey: app(BookingDevice::class)->key(),
+                deviceKey: $clinic->device_detection_enabled ? app(BookingDevice::class)->key() : null,
             ),
             // No account behind a public page.
             actor: null,

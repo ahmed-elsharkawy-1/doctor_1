@@ -88,9 +88,13 @@ class PatientService
         );
     }
 
-    /** How many patients one phone may hold at this clinic. */
+    /** How many patients one phone may hold at this clinic: one unless the clinic shares numbers. */
     public function perPhoneCap(Clinic $clinic): int
     {
+        if (! $clinic->shared_phones_enabled) {
+            return 1;
+        }
+
         $caps = config('clinic.self_booking.reliability.patients_per_phone');
 
         return max(1, (int) ($caps[$clinic->specialty?->slug] ?? $caps['default'] ?? 3));
@@ -249,6 +253,9 @@ class PatientService
         bool $updateName = false,
         bool $newPatient = false,
     ): Patient {
+        // Without shared numbers a known number books its patient, as it
+        // always did, whatever the flag says.
+        $newPatient = $newPatient && $clinic->shared_phones_enabled;
         $patient = $newPatient ? null : $this->knownAt($clinic, $phone, $name);
 
         if ($patient === null) {

@@ -85,6 +85,8 @@ class ClinicAppNewBookingTest extends TestCase
 
     public function test_someone_new_on_a_known_number_gets_their_own_file(): void
     {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
         $mother = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201012225521', 'name' => 'منى أحمد علي']);
 
         $this->page()

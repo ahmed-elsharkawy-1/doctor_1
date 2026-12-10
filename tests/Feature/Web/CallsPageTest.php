@@ -30,6 +30,7 @@ class CallsPageTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-12-07 23:00:00', 'Africa/Cairo'));
 
         $this->setUpClinic();
+        $this->clinic->update(['reliability_classes_enabled' => true, 'duplicate_alerts_enabled' => true]);
         $this->tomorrow = Carbon::parse('2026-12-08', 'Africa/Cairo');
     }
 

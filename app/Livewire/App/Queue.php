@@ -72,7 +72,9 @@ class Queue extends ClinicComponent
             ])->all(),
             'counts' => $this->counts($bookings),
             // Each patient's class, read for the whole day in one query.
-            'reliability' => app(PatientClassifier::class)->forPatients($this->clinic(), $bookings->pluck('patient_id')),
+            'reliability' => $this->clinic()->reliability_classes_enabled
+                ? app(PatientClassifier::class)->forPatients($this->clinic(), $bookings->pluck('patient_id'))
+                : [],
             // The same full name on another number, not yet decided.
             // Two bookings sharing one slot (smart overbooking), both ways.
             'partners' => SharedSlots::partners($bookings),

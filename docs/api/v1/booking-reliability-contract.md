@@ -16,6 +16,22 @@ that it has not seen before:
 - **two bookings at the same time** (smart overbooking), when the clinic
   switches it on.
 
+**Per-clinic switches.** Each feature is switched on per clinic by the
+platform admin, and every switch is **off** for every clinic until then.
+Off means the clinic works as it did before this release:
+
+| Switch (admin panel) | Off means |
+|---|---|
+| Patient classes and the calls screen | `GET /calls` → 403 `FEATURE_DISABLED`; `online_booking.reliability.class` is `null` and `online_booking.classes_enabled` is `false` |
+| Duplicate file alerts | No «same full name on another number» matches; files already linked stay linked |
+| Several patients on one number | One patient per number: `phone_full` is `true` once a number has a patient, `new_patient` is ignored and a known number books its patient |
+| Same-browser detection | The booking page sets no cookie and no `device` match is raised |
+| «قواعد الالتزام بالمواعيد», smart overbooking | As before this change (already per clinic) |
+
+The app should read `classes_enabled` and hide the calls screen and class
+pills when it is `false`, and show the "who is booking" choice only when
+`patients` has more than one entry or `phone_full` is `false`.
+
 ## 1. Summary of changes
 
 | # | Where | Change | Kind |
@@ -32,6 +48,8 @@ that it has not seen before:
 | 10 | `online_booking.reason` | can be `points` | New enum value |
 | 11 | `online_booking.window_days` | now 60 (was 30) | Value change |
 | 12 | `online_booking.counted_no_shows`, `threshold` | kept, marked legacy | Deprecated |
+| 13 | `online_booking.classes_enabled`; `reliability.class` nullable | Per-clinic switch | New field |
+| 14 | `GET /calls` | `FEATURE_DISABLED` (403) while the clinic's classes are off | New error |
 
 All endpoints are under `/api/v1`, use the usual envelope
 (`status`, `message`, `data`) and the usual `{value, display}` pairs.
@@ -145,7 +163,10 @@ To mark a row as called, use the existing `POST /bookings/{id}/contacted`.
 ## 3. Several patients on one phone
 
 A phone can now hold several patients (a mother and her children), each
-with their own file and code: **3 per number, 6 at a pediatrics clinic**.
+with their own file and code: **3 per number, 6 at a pediatrics clinic**,
+at a clinic with «أكتر من مريض على نفس الرقم» switched on. Everywhere else a
+number holds one patient, as before: `phone_full` is `true` as soon as the
+number has a patient and `new_patient` is ignored.
 
 ### `POST /patients/lookup`: new fields
 
@@ -260,6 +281,7 @@ first. Show «موعد مشترك مع …» on the card when `shares_slot_with`
   "threshold": 2,
   "window_days": 60,
   "rule_enabled": true,
+  "classes_enabled": true,
   "reliability": {
     "class": { "value": "not_committed", "display": "غير ملتزم" },
     "summary": "حضور 0 من 2 · عدم حضور 2",
@@ -291,13 +313,14 @@ first. Show «موعد مشترك مع …» on the card when `shares_slot_with`
 | `paused_until` | `{value, display}` \| null | New | A short pause after a late cancel (48 h), a no-show (72 h) or a third early cancel in 14 days (48 h). `allowed` stays `true` during a pause |
 | `window_days` | int | **Value change** | Now 60 (was 30) |
 | `counted_no_shows`, `threshold` | int | **Deprecated** | Kept for older builds. Use `points` / `points_threshold` |
-| `reliability.class` | `{value, display}` | New | `very_committed` (3+ attended and 90%+), `committed` (70%+), `not_committed` (under 70%), `new` |
+| `classes_enabled` | bool | New | Whether the clinic shows patient classes (a platform switch, off by default) |
+| `reliability.class` | `{value, display}` \| null | New | `very_committed` (3+ attended and 90%+), `committed` (70%+), `not_committed` (under 70%), `new`. `null` when `classes_enabled` is `false` |
 | `reliability.summary` | string | New | Show as is |
 | `reliability.attended`, `no_shows`, `late_cancels`, `early_cancels` | int | New | Over her last 10 counted bookings |
 | `reliability.rate` | int \| null | New | 0–100; null for `new` |
 | `reliability.average_delay_minutes` | int \| null | New | Average minutes late (negative = early) |
 | `reliability.linked_patients[]` | `{id, name, code, phone}[]` | New | Her files on other numbers that the clinic linked; class, points and ban read them all |
-| `reliability.possible_matches[]` | above + `reasons[]` | New | Maybe the same person, not yet decided. `reasons`: `name`, `device`. Decided on the web app only, for now |
+| `reliability.possible_matches[]` | above + `reasons[]` | New | Maybe the same person, not yet decided. `reasons`: `name` (with duplicate alerts on), `device` (with same-browser detection on). Decided on the web app only, for now |
 
 The `reliability` block is returned whether or not `rule_enabled` is on.
 
@@ -322,9 +345,12 @@ The `reliability` block is returned whether or not `rule_enabled` is on.
 |---|---|---|
 | `PHONE_FULL` | 422 | Yes |
 | `PATIENT_NOT_CHOSEN` | 409 | Yes: `POST /bookings`, `POST /waiting-list`. The public web page raises it too |
+| `FEATURE_DISABLED` | 403 | Yes: `GET /calls` at a clinic whose patient classes are off |
 
 ## 8. Not in the API (web only, for now)
 
 - Deciding a possible match («نفس المريض» / «مش نفس المريض») and unlinking files.
 - The clinic switches («قواعد الالتزام بالمواعيد», smart overbooking and its
-  daily cap): admin panel.
+  daily cap, patient classes and calls, duplicate file alerts, several
+  patients on one number, same-browser detection): admin panel, platform
+  admin only.

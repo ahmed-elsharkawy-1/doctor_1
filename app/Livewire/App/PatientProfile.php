@@ -76,6 +76,7 @@ class PatientProfile extends ClinicComponent
             // Those raised by the browser rather than the name say so.
             'deviceMatchIds' => collect(app(PatientLinks::class)->deviceMatchesFor($this->clinic(), collect([$patient]))[$patient->id] ?? [])->pluck('id')->all(),
             'matchRecords' => app(PatientClassifier::class)->forPatients($this->clinic(), $matches->pluck('id')),
+            'classesOn' => (bool) $this->clinic()->reliability_classes_enabled,
             'linkedFiles' => app(PatientLinks::class)->linked($patient),
             'canLink' => auth()->user()?->hasAbility('bookings.manage') ?? false,
         ])->title($patient->name);

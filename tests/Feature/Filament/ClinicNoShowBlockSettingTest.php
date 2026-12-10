@@ -45,4 +45,19 @@ class ClinicNoShowBlockSettingTest extends TestCase
 
         $this->assertTrue($this->clinic->fresh()->no_show_block_enabled);
     }
+
+    public function test_a_super_admin_switches_each_reliability_feature_on(): void
+    {
+        $switches = ['reliability_classes_enabled', 'duplicate_alerts_enabled', 'shared_phones_enabled', 'device_detection_enabled'];
+
+        Livewire::test(EditClinic::class, ['record' => $this->clinic->getRouteKey()])
+            ->assertFormFieldExists('reliability_classes_enabled')
+            ->fillForm(array_fill_keys($switches, true))
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        foreach ($switches as $switch) {
+            $this->assertTrue($this->clinic->fresh()->{$switch}, $switch);
+        }
+    }
 }

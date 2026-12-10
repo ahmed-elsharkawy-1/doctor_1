@@ -217,6 +217,30 @@ class ClinicForm
                             'count' => config('clinic.self_booking.reliability.overbooking.daily_cap'),
                         ])),
 
+                    // The rest of booking reliability, one switch each. Off
+                    // until somebody decides this clinic gets the feature.
+                    Toggle::make('reliability_classes_enabled')
+                        ->label(__('filament.clinic.reliability_classes_enabled'))
+                        ->default(false)
+                        ->helperText(__('filament.clinic.reliability_classes_enabled_hint')),
+
+                    Toggle::make('duplicate_alerts_enabled')
+                        ->label(__('filament.clinic.duplicate_alerts_enabled'))
+                        ->default(false)
+                        ->helperText(__('filament.clinic.duplicate_alerts_enabled_hint')),
+
+                    Toggle::make('shared_phones_enabled')
+                        ->label(__('filament.clinic.shared_phones_enabled'))
+                        ->default(false)
+                        ->helperText(fn (): string => __('filament.clinic.shared_phones_enabled_hint', [
+                            'count' => config('clinic.self_booking.reliability.patients_per_phone.default'),
+                        ])),
+
+                    Toggle::make('device_detection_enabled')
+                        ->label(__('filament.clinic.device_detection_enabled'))
+                        ->default(false)
+                        ->helperText(__('filament.clinic.device_detection_enabled_hint')),
+
                     // The waiting list for a full day. Off until somebody
                     // decides this clinic gets it; the cap is "the count of
                     // patients on the day" and falls back to the platform

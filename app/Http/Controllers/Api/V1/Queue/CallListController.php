@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1\Queue;
 
+use App\Enums\ApiErrorCode;
+use App\Exceptions\ApiException;
 use App\Http\Controllers\Api\V1\V1Controller;
 use App\Services\Results\V1\Reliability\CallListResult;
 use App\Services\V1\Reliability\CallList;
@@ -25,6 +27,11 @@ class CallListController extends V1Controller
         ]);
 
         $clinic = $this->clinic($request);
+
+        if (! $clinic->reliability_classes_enabled) {
+            throw ApiException::make(ApiErrorCode::FEATURE_DISABLED, __('reliability.calls.disabled'), http: 403);
+        }
+
         $date = $clinic->currentDay()->addDays((int) ($validated['in'] ?? 1));
         $sections = $this->calls->for($clinic, $this->branch($request), $date);
 

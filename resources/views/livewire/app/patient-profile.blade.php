@@ -109,7 +109,7 @@
                     <a href="{{ route('app.patients.show', $match) }}">{{ $match->name }}</a>
                     · {{ $match->code }} · <span dir="ltr">{{ \App\Support\PhoneNumber::tryParse($match->phone)?->national() ?? $match->phone }}</span>
                     @isset ($matchRecords[$match->id])
-                        · {{ $matchRecords[$match->id]->class->label() }} · {{ $matchRecords[$match->id]->summary() }}
+                        @if ($classesOn) · {{ $matchRecords[$match->id]->class->label() }} @endif · {{ $matchRecords[$match->id]->summary() }}
                     @endisset
                 </div>
                 <div class="meta">
@@ -162,8 +162,12 @@
         <div>
             <div style="font-size:0.85rem;color:var(--muted)">{{ __('patient.online_booking.title') }}</div>
             <div style="margin-top:0.3rem">
-                <span class="pill {{ \App\Enums\PatientClass::from($onlineBooking['reliability']['class']['value'])->pill() }}">{{ $onlineBooking['reliability']['class']['display'] }}</span>
-                <span class="meta">· {{ $onlineBooking['reliability']['summary'] }}</span>
+                @if ($onlineBooking['reliability']['class'] !== null)
+                    <span class="pill {{ \App\Enums\PatientClass::from($onlineBooking['reliability']['class']['value'])->pill() }}">{{ $onlineBooking['reliability']['class']['display'] }}</span>
+                    <span class="meta">· {{ $onlineBooking['reliability']['summary'] }}</span>
+                @else
+                    <span class="meta">{{ $onlineBooking['reliability']['summary'] }}</span>
+                @endif
             </div>
             <div style="margin-top:0.3rem">
                 @if ($onlineBooking['allowed'])

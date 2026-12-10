@@ -685,7 +685,7 @@ paths:
         - { name: in, in: query, schema: { type: integer, minimum: 0, maximum: 2, default: 1 } }
       responses:
         "200": { $ref: "#/components/responses/ConfirmationCallsResponse" }
-        "403": { description: "Missing `queue.manage`" }
+        "403": { description: "Missing `queue.manage`, or `FEATURE_DISABLED`: the clinic's patient classes are off (a per-clinic platform switch)" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
   /emergency/branches:
     get:
@@ -3539,13 +3539,16 @@ components:
         rule_enabled:
           type: boolean
           description: Whether the reliability rules apply at this clinic. A hand block applies either way.
+        classes_enabled:
+          type: boolean
+          description: Whether this clinic shows patient classes and the calls screen (a per-clinic platform switch, off by default).
         reliability:
           type: object
-          description: The patient's class, from the last 10 counted bookings (early cancels left out). Shown whatever the switch.
+          description: The patient's record, from the last 10 counted bookings (early cancels left out). Shown whatever `rule_enabled` says.
           properties:
             class:
-              description: "`very_committed`, `committed`, `not_committed` or `new`."
-              allOf: [{ $ref: "#/components/schemas/Display" }]
+              description: "`very_committed`, `committed`, `not_committed` or `new`. Null when `classes_enabled` is false."
+              oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
             summary: { type: string, example: "حضور 2 من 3 · عدم حضور 1" }
             attended: { type: integer }
             no_shows: { type: integer }

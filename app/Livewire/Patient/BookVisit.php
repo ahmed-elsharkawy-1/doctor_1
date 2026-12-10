@@ -135,11 +135,14 @@ class BookVisit extends Component
     {
         $this->slug = $slug;
 
-        // Which browser this is, for "same browser, another number" (booking
-        // reliability). A cookie of our own, not a fingerprint.
-        app(BookingDevice::class)->ensure();
-
         $clinic = $this->clinic();
+
+        // Which browser this is, for "same browser, another number" (booking
+        // reliability). A cookie of our own, not a fingerprint; none at all
+        // unless the clinic has the detection on.
+        if ($clinic->device_detection_enabled) {
+            app(BookingDevice::class)->ensure();
+        }
         $this->bookingBranch();
 
         // The proof of the phone is in the session and survives a reload; the

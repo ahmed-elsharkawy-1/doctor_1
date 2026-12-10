@@ -34,6 +34,7 @@ class SharedPhoneTest extends TestCase
         parent::setUp();
 
         $this->setUpClinic();
+        $this->clinic->update(['shared_phones_enabled' => true]);
     }
 
     private function service(): PatientService

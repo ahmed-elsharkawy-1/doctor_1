@@ -108,6 +108,9 @@ enum ApiErrorCode: string
     // `WAITING_LIST_WRONG_DAY` is a booking from an entry that is not on the
     // day the patient is waiting for.
     case WAITING_LIST_DISABLED = 'WAITING_LIST_DISABLED';
+    // A booking reliability feature the platform has not switched on for
+    // this clinic (the calls list needs the patient classes).
+    case FEATURE_DISABLED = 'FEATURE_DISABLED';
     case WAITING_LIST_FULL = 'WAITING_LIST_FULL';
     case WAITING_LIST_CLOSED = 'WAITING_LIST_CLOSED';
     case WAITING_LIST_DAY_NOT_FULL = 'WAITING_LIST_DAY_NOT_FULL';

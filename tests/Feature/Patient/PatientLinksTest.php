@@ -41,6 +41,7 @@ class PatientLinksTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-12-07 12:00:00', 'Africa/Cairo'));
 
         $this->setUpClinic();
+        $this->clinic->update(['duplicate_alerts_enabled' => true, 'device_detection_enabled' => true]);
         $this->clinic->update(['no_show_block_enabled' => true]);
 
         $this->first = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'عزة السيد حسن', 'phone' => '+201042135574']);

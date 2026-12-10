@@ -51,9 +51,12 @@ final class OnlineBookingStatusResult extends ServiceResult
             // Whether no-shows block automatically at this clinic. A block set
             // by hand applies either way.
             'rule_enabled' => (bool) $this->patient->clinic->no_show_block_enabled,
-            // Her class, from her last counted bookings, whatever the switch.
+            // Whether this clinic shows patient classes (a platform switch).
+            'classes_enabled' => $classesOn = (bool) $this->patient->clinic->reliability_classes_enabled,
+            // Her record, from her last counted bookings, whatever the ban
+            // switch; the class itself only where classes are on.
             'reliability' => [
-                'class' => Wire::enum($record->class, $record->class->label()),
+                'class' => $classesOn ? Wire::enum($record->class, $record->class->label()) : null,
                 'summary' => $record->summary(),
                 'attended' => $record->attended,
                 'no_shows' => $record->noShows,

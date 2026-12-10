@@ -119,6 +119,8 @@ class PatientBookingFlowTest extends TestCase
 
     public function test_an_online_booking_records_the_browser(): void
     {
+        $this->clinic->update(['device_detection_enabled' => true]);
+
         $page = Livewire::withCookie(BookingDevice::COOKIE, str_repeat('b', 40))
             ->test(BookVisit::class, ['slug' => $this->clinic->slug])
             ->call('start')
@@ -1191,6 +1193,8 @@ class PatientBookingFlowTest extends TestCase
 
     public function test_a_name_not_on_the_number_asks_who_is_booking(): void
     {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
         $mother = $this->onPhone('منى أحمد علي');
 
         $this->verified()
@@ -1198,6 +1202,21 @@ class PatientBookingFlowTest extends TestCase
             ->assertSee(__('booking.self_booking.who_title'))
             ->assertSee($mother->name)
             ->assertSee(__('booking.self_booking.who_new', ['name' => 'فاطمة عبد الرحمن']));
+    }
+
+    /** Shared numbers off (the default): the number's patient books, as before. */
+    public function test_without_shared_numbers_the_numbers_patient_books_whatever_the_name(): void
+    {
+        $mother = $this->onPhone('منى أحمد علي');
+
+        $this->verified()
+            ->assertViewHas('stage', 'appointment')
+            ->call('selectSlot', $this->firstFreeSlot())
+            ->call('confirm')
+            ->assertSet('failed', false);
+
+        $this->assertSame($mother->id, Booking::firstOrFail()->patient_id);
+        $this->assertSame(1, Patient::count());
     }
 
     public function test_picking_the_patient_on_file_books_under_that_file(): void
@@ -1218,6 +1237,8 @@ class PatientBookingFlowTest extends TestCase
 
     public function test_someone_new_gets_their_own_file_on_the_same_number(): void
     {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
         $mother = $this->onPhone('منى أحمد علي');
 
         $this->verified()
@@ -1236,6 +1257,8 @@ class PatientBookingFlowTest extends TestCase
 
     public function test_a_typed_name_already_on_the_number_skips_the_question(): void
     {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
         $this->onPhone('منى أحمد علي');
         // Typed with a hamza-less alef and a different spacing.
         $child = $this->onPhone('فاطمه عبد الرحمن');
@@ -1250,6 +1273,8 @@ class PatientBookingFlowTest extends TestCase
 
     public function test_a_full_number_offers_no_new_name(): void
     {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
         config(['clinic.self_booking.reliability.patients_per_phone' => ['default' => 1]]);
         $this->onPhone('منى أحمد علي');
 
@@ -1264,6 +1289,8 @@ class PatientBookingFlowTest extends TestCase
 
     public function test_skipping_the_question_on_a_shared_number_is_refused(): void
     {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
         $this->onPhone('منى أحمد علي');
         $this->onPhone('يوسف محمد حسن');
 
@@ -1278,6 +1305,8 @@ class PatientBookingFlowTest extends TestCase
 
     public function test_a_patient_from_another_number_cannot_be_chosen(): void
     {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+
         $this->onPhone('منى أحمد علي');
         $stranger = Patient::factory()->create([
             'clinic_id' => $this->clinic->id,

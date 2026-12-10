@@ -20,6 +20,7 @@ return [
 
     'calls' => [
         'nav' => 'Confirmation calls',
+        'disabled' => 'Confirmation calls are not on for this clinic.',
         'title' => 'Confirmation calls',
         'lead' => 'Bookings on :date, most likely not to come first. Each row says what to do.',
         'today' => 'Today',
