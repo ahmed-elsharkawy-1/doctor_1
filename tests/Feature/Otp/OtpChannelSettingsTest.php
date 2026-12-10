@@ -8,6 +8,7 @@ use App\Filament\Admin\Pages\SystemSettingsPage;
 use App\Models\Clinic;
 use App\Models\OtpAlarm;
 use App\Models\OtpSendAttempt;
+use App\Models\SystemSettingChange;
 use App\Models\User;
 use App\Services\Messaging\MessageSender;
 use App\Services\Messaging\Otp\OtpChannelResolver;
@@ -105,18 +106,19 @@ class OtpChannelSettingsTest extends TestCase
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertDatabaseHas('system_setting_changes', [
-            'key' => self::WHATSAPP,
-            'old_value' => 'false',
-            'new_value' => 'true',
-            'user_id' => $this->admin->id,
-        ]);
-        $this->assertDatabaseHas('system_setting_changes', [
-            'key' => self::ACTIVE,
-            'old_value' => '"sms"',
-            'new_value' => '"whatsapp"',
-            'user_id' => $this->admin->id,
-        ]);
+        // Read through the model: MySQL compares a JSON column with a
+        // string as a JSON string, so `old_value = 'false'` never matches
+        // the boolean false stored there.
+        $whatsapp = SystemSettingChange::where('key', self::WHATSAPP)->sole();
+        $this->assertFalse($whatsapp->old_value);
+        $this->assertTrue($whatsapp->new_value);
+        $this->assertSame($this->admin->id, $whatsapp->user_id);
+
+        $active = SystemSettingChange::where('key', self::ACTIVE)->sole();
+        $this->assertSame('sms', $active->old_value);
+        $this->assertSame('whatsapp', $active->new_value);
+        $this->assertSame($this->admin->id, $active->user_id);
+
         // Untouched settings are not logged.
         $this->assertDatabaseMissing('system_setting_changes', ['key' => self::SMS]);
     }
