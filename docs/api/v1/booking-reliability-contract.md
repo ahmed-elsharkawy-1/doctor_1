@@ -38,7 +38,7 @@ pills when it is `false`, and show the "who is booking" choice only when
 |---|---|---|---|
 | 1 | `GET /calls` | The confirmation calls for a day, riskiest first | **New endpoint** |
 | 2 | `POST /patients/lookup` | `patients[]`, `phone_full` | New fields |
-| 3 | `POST /bookings` | `new_patient` (request) | New optional field |
+| 3 | `POST /bookings`, `POST /waiting-list` | `new_patient` (request) | New optional field |
 | 4 | `POST /bookings`, `POST /waiting-list` | `PHONE_FULL` (422), `PATIENT_NOT_CHOSEN` (409) | New errors |
 | 5 | `GET /slots` | `slots[].shared` | New field |
 | 6 | Every booking (`BookingCard`) | `shares_slot_with` | New field |
@@ -218,8 +218,8 @@ makes a duplicate.
 | `PHONE_FULL` | 422 | `new_patient: true` with a name not on a number that already holds the maximum |
 | `PATIENT_NOT_CHOSEN` | 409 | Several patients on the number, `patient_name` is none of them, and no `new_patient`. `error.details.patients` lists them (`{id, code, name}`): let the secretary pick one, or send `new_patient: true` |
 
-Both apply to `POST /bookings` and to the staff `POST /waiting-list` (which
-takes the same name and phone).
+Both apply to `POST /bookings` and to the staff `POST /waiting-list`, which
+takes the same name, phone and `new_patient` flag.
 
 ---
 

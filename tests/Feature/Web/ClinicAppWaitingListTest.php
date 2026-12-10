@@ -212,6 +212,55 @@ class ClinicAppWaitingListTest extends TestCase
             ->count());
     }
 
+    /** Another name on a known number: pick who it is, or say somebody new, never a guess. */
+    public function test_another_name_on_a_known_number_must_be_picked_or_marked_new(): void
+    {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+        $this->fillTheDay();
+        $mother = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201077778888', 'name' => 'منى أحمد علي']);
+
+        $page = Livewire::actingAs($this->secretary)->test(WaitingList::class)
+            ->call('startAdding')
+            ->set('addName', 'يوسف محمد حسن')
+            ->set('addPhone', '01077778888')
+            ->set('addVisitTypeId', $this->visitType->id)
+            ->assertSee('منى أحمد علي')
+            ->assertSee(__('app.booking.on_phone_new'))
+            ->call('add')
+            ->assertSet('failed', true)
+            ->assertSet('notice', __('app.booking.on_phone_choose'));
+
+        $this->assertSame(0, WaitingListEntry::query()->count());
+
+        $page->set('addNewPatient', true)
+            ->call('add')
+            ->assertSet('failed', false);
+
+        $entry = WaitingListEntry::query()->sole();
+        $this->assertNotSame($mother->id, $entry->patient_id);
+        $this->assertSame('يوسف محمد حسن', $entry->patient->name);
+    }
+
+    public function test_a_patient_on_the_number_can_be_picked(): void
+    {
+        $this->clinic->update(['shared_phones_enabled' => true]);
+        $this->fillTheDay();
+        Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201077778888', 'name' => 'منى أحمد علي']);
+        $child = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'phone' => '+201077778888', 'name' => 'يوسف محمد حسن']);
+
+        Livewire::actingAs($this->secretary)->test(WaitingList::class)
+            ->call('startAdding')
+            ->set('addName', 'فاطمة عبد الرحمن')
+            ->set('addPhone', '01077778888')
+            ->set('addVisitTypeId', $this->visitType->id)
+            ->call('pickOnPhone', $child->id)
+            ->assertSet('addName', 'يوسف محمد حسن')
+            ->call('add')
+            ->assertSet('failed', false);
+
+        $this->assertSame($child->id, WaitingListEntry::query()->sole()->patient_id);
+    }
+
     public function test_a_day_with_a_free_slot_is_refused_and_creates_nobody(): void
     {
         $patients = Patient::query()->count();

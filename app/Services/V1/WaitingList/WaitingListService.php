@@ -375,6 +375,7 @@ class WaitingListService
         ?string $name = null,
         ?string $phone = null,
         ?Branch $branch = null,
+        bool $newPatient = false,
     ): WaitingListEntry {
         $branch ??= $clinic->firstBranch();
         $this->assertEnabled($clinic, $branch);
@@ -385,7 +386,8 @@ class WaitingListService
 
         $patient = $patientId !== null
             ? $this->patients->findById($clinic, $patientId)
-            : $this->patients->findOrCreate($clinic, trim((string) $name), $this->patients->parsePhone($clinic, (string) $phone));
+            // Somebody new on a known number (a child), as a booking says it.
+            : $this->patients->findOrCreate($clinic, trim((string) $name), $this->patients->parsePhone($clinic, (string) $phone), newPatient: $newPatient);
 
         try {
             return $this->join($clinic, $patient, $visitType, $date, BookingSource::CLINIC, $actor, $branch);

@@ -32,6 +32,9 @@ class StoreWaitingListEntryRequest extends FormRequest
                 Rule::when(! $this->filled('patient_id'), [new FullName]),
             ],
             'phone' => ['required_without:patient_id', 'nullable', 'string', 'max:32'],
+            // Somebody new on a number that already has patients, as on
+            // POST /bookings.
+            'new_patient' => ['nullable', 'boolean'],
             // Required: "full" depends on how long the visit is.
             'visit_type_id' => ['required', 'integer'],
         ];

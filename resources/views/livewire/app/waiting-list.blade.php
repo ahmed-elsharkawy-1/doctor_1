@@ -81,9 +81,31 @@
 
             <label>
                 {{ __('waiting_list.app.add_phone') }}
-                <input type="tel" dir="ltr" wire:model="addPhone" maxlength="32" required>
+                <input type="tel" dir="ltr" wire:model.blur="addPhone" maxlength="32" required>
                 @error('addPhone') <small class="flash-err">{{ $message }}</small> @enderror
             </label>
+
+            {{-- Patients already on this number: pick one, or (shared numbers
+                 on) say it is somebody new. --}}
+            @if ($onPhone->isNotEmpty())
+                <div class="flash flash-warn" data-on-phone>
+                    <div>{{ trans_choice('app.booking.on_phone_title', $onPhone->count()) }}</div>
+                    <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top:0.4rem">
+                        @foreach ($onPhone as $patient)
+                            <button type="button" class="btn btn-sm" wire:key="wl-on-phone-{{ $patient->id }}"
+                                    wire:click="pickOnPhone({{ $patient->id }})">
+                                {{ $patient->name }} · {{ $patient->code }}
+                            </button>
+                        @endforeach
+                    </div>
+                    @if ($canAddOnPhone)
+                        <label style="display:flex;gap:0.5rem;align-items:center;margin-top:0.4rem">
+                            <input type="checkbox" wire:model.live="addNewPatient">
+                            <span>{{ __('app.booking.on_phone_new') }}</span>
+                        </label>
+                    @endif
+                </div>
+            @endif
 
             <label>
                 {{ __('waiting_list.app.add_visit_type') }}

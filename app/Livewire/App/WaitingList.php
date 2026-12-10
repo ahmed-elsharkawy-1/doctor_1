@@ -3,9 +3,13 @@
 namespace App\Livewire\App;
 
 use App\Exceptions\ApiException;
+use App\Models\Patient;
 use App\Models\WaitingListEntry;
 use App\Services\V1\Booking\BookingDaysService;
+use App\Services\V1\Patients\PatientService;
 use App\Services\V1\WaitingList\WaitingListService;
+use App\Support\NameKey;
+use App\Support\PhoneNumber;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Url;
@@ -37,6 +41,12 @@ class WaitingList extends ClinicComponent
     public string $addPhone = '';
 
     public ?int $addVisitTypeId = null;
+
+    /** One of the patients already on the typed number, picked by the secretary. */
+    public ?int $addPatientId = null;
+
+    /** Somebody new on a number that already has patients (shared numbers on). */
+    public bool $addNewPatient = false;
 
     public function mount(): void
     {
@@ -70,6 +80,8 @@ class WaitingList extends ClinicComponent
             'max' => $clinic->waitingListMaxPerDay(),
             'lastAddDay' => $service->lastClinicAddDay($clinic),
             'days' => app(BookingDaysService::class)->window($clinic, branch: $branch),
+            'onPhone' => $this->patientsOnTypedPhone(),
+            'canAddOnPhone' => (bool) $clinic->shared_phones_enabled,
         ])->title(__('waiting_list.app.title'));
     }
 
@@ -88,7 +100,7 @@ class WaitingList extends ClinicComponent
 
     public function cancelAdding(): void
     {
-        $this->reset('adding', 'addName', 'addPhone', 'addVisitTypeId');
+        $this->reset('adding', 'addName', 'addPhone', 'addVisitTypeId', 'addPatientId', 'addNewPatient');
         $this->resetValidation();
     }
 
@@ -97,6 +109,29 @@ class WaitingList extends ClinicComponent
      * be full for that visit type, the cap, already booked — is the service's,
      * exactly as for the mobile app.
      */
+    /** The secretary picks one of the patients already on the typed number. */
+    public function pickOnPhone(int $patientId): void
+    {
+        $patient = $this->patientsOnTypedPhone()->firstWhere('id', $patientId);
+
+        if ($patient !== null) {
+            $this->addPatientId = $patient->id;
+            $this->addName = $patient->name;
+            $this->addNewPatient = false;
+        }
+    }
+
+    /** A new number or name typed: whoever was picked no longer holds. */
+    public function updatedAddPhone(): void
+    {
+        $this->addPatientId = null;
+    }
+
+    public function updatedAddName(): void
+    {
+        $this->addPatientId = null;
+    }
+
     public function add(): void
     {
         $this->requireAbility('bookings.manage');
@@ -111,15 +146,32 @@ class WaitingList extends ClinicComponent
             'addVisitTypeId' => __('waiting_list.app.add_visit_type'),
         ]);
 
+        // A number already on file under other names: pick one of them or
+        // say this is somebody new, never guess which (as a booking does).
+        $onPhone = $this->patientsOnTypedPhone();
+        $newPatient = $this->addNewPatient && $this->clinic()->shared_phones_enabled;
+
+        if ($this->addPatientId === null && ! $newPatient && $onPhone->isNotEmpty()
+            && $onPhone->first(fn (Patient $patient): bool => NameKey::same($patient->name, $this->addName)) === null) {
+            $this->notice = $this->clinic()->shared_phones_enabled
+                ? __('app.booking.on_phone_choose')
+                : __('app.booking.on_phone_pick_one');
+            $this->failed = true;
+
+            return;
+        }
+
         try {
             $entry = app(WaitingListService::class)->addByClinic(
                 $this->clinic(),
                 auth()->user(),
                 $this->date,
                 visitTypeId: (int) $this->addVisitTypeId,
+                patientId: $this->addPatientId,
                 name: $this->addName,
                 phone: $this->addPhone,
                 branch: $this->branch(),
+                newPatient: $this->addPatientId === null && $newPatient,
             );
         } catch (ApiException $e) {
             $this->notice = $e->getMessage();
@@ -133,6 +185,28 @@ class WaitingList extends ClinicComponent
             ? __('waiting_list.added_ok')
             : __('waiting_list.already_on');
         $this->failed = false;
+    }
+
+    /**
+     * Who is already on the typed number, while nobody is picked. With shared
+     * numbers off, a single patient there is simply that number's patient.
+     *
+     * @return Collection<int, Patient>
+     */
+    private function patientsOnTypedPhone(): Collection
+    {
+        if (! $this->adding || $this->addPatientId !== null || trim($this->addPhone) === '') {
+            return collect();
+        }
+
+        $phone = PhoneNumber::tryParse($this->addPhone, $this->clinic()->country_code);
+        $onPhone = $phone === null ? collect() : app(PatientService::class)->atPhone($this->clinic(), $phone);
+
+        if (! $this->clinic()->shared_phones_enabled && $onPhone->count() < 2) {
+            return collect();
+        }
+
+        return $onPhone;
     }
 
     public function remove(int $entryId): void

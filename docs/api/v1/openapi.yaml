@@ -1865,6 +1865,10 @@ paths:
                 patient_id: { type: integer, description: "An existing patient. Or send `patient_name` and `phone`." }
                 patient_name: { type: string, maxLength: 255, description: "Required without `patient_id`." }
                 phone: { type: string, maxLength: 32, description: "Required without `patient_id`." }
+                new_patient:
+                  type: boolean
+                  default: false
+                  description: "Somebody new on a number that already has patients, as on `POST /bookings`: `PHONE_FULL` (422) when the number is full. Without it, several patients on the number and none named is `PATIENT_NOT_CHOSEN` (409). Ignored where the clinic does not share numbers."
                 visit_type_id: { type: integer, description: "Required: whether the day is full depends on it. Must be an active visit type." }
             example:
               date: "2026-09-03"
