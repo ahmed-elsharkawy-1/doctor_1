@@ -220,7 +220,7 @@ class ZadxOtpSenderTest extends TestCase
     }
 
     /**
-     * The copy follows the driver. Hardcoding "WhatsApp" was wrong the day
+     * The copy follows the channel in use. Hardcoding "WhatsApp" was wrong the day
      * codes moved to SMS, and hardcoding "SMS" would be wrong again the day
      * Meta approves a template.
      */
@@ -237,8 +237,16 @@ class ZadxOtpSenderTest extends TestCase
         config(['clinic.self_booking.otp.driver' => 'log']);
         $this->assertSame(__('booking.self_booking.channel_sms'), $service->otpChannel());
 
-        // Only a driver that really sends over WhatsApp says so.
+        // The driver only picks the SMS provider. `cloud_api` there still
+        // sends on the SMS path, so it must not claim WhatsApp either.
         config(['clinic.self_booking.otp.driver' => 'cloud_api']);
+        $this->assertSame(__('booking.self_booking.channel_sms'), $service->otpChannel());
+
+        // WhatsApp is named when the admin made it the channel.
+        config([
+            'clinic.self_booking.otp.channels.whatsapp_enabled' => true,
+            'clinic.self_booking.otp.channels.active' => 'whatsapp',
+        ]);
         $this->assertSame(__('booking.self_booking.channel_whatsapp'), $service->otpChannel());
 
         // And the key resolves — a missing one renders as its own path.

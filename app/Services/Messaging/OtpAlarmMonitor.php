@@ -2,11 +2,13 @@
 
 namespace App\Services\Messaging;
 
+use App\Enums\OtpChannel;
 use App\Mail\OtpAlarmMail;
 use App\Models\Clinic;
 use App\Models\MessageTemplate;
 use App\Models\OtpAlarm;
 use App\Models\PhoneVerification;
+use App\Models\User;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -26,10 +28,10 @@ use Throwable;
  * Codes the provider refused outright are counted too. Those patients saw an
  * error rather than silence, but nobody else did.
  *
- * One alarm at a time. It tells the admins by email and WhatsApp when it
- * opens, and once more when a code is typed again, never in between. Each
- * channel stands alone: one that fails is tried again on the next check
- * without repeating the other.
+ * One alarm per code channel (SMS, WhatsApp) at a time. It tells the admins
+ * by email and WhatsApp when it opens, and once more when a code is typed
+ * again, never in between. Email and WhatsApp stand alone: one that fails is
+ * tried again on the next check without repeating the other.
  */
 class OtpAlarmMonitor
 {
@@ -39,23 +41,34 @@ class OtpAlarmMonitor
 
     public function __construct(private readonly MessageSender $whatsapp) {}
 
-    /** The alarm open after this check, if any. */
+    /**
+     * The alarm open after this check, if any (SMS first when both are).
+     *
+     * Each channel on its own: WhatsApp codes being typed say nothing about
+     * whether SMS codes arrive. And an open alarm on one channel must not
+     * stop the other being watched: while SMS is down every code goes by
+     * WhatsApp, which is exactly when WhatsApp failing would strand everyone.
+     */
     public function check(): ?OtpAlarm
     {
-        $open = OtpAlarm::current();
+        $result = null;
 
-        if ($open !== null) {
-            return $this->follow($open);
+        foreach (OtpChannel::cases() as $channel) {
+            $open = OtpAlarm::currentFor($channel);
+
+            $alarm = match (true) {
+                $open !== null => $this->follow($open),
+                (bool) config('clinic.otp_alarm.enabled') => $this->detect($channel),
+                default => null,
+            };
+
+            $result ??= $alarm;
         }
 
-        if (! config('clinic.otp_alarm.enabled')) {
-            return null;
-        }
-
-        return $this->detect();
+        return $result;
     }
 
-    private function detect(): ?OtpAlarm
+    private function detect(OtpChannel $channel): ?OtpAlarm
     {
         $now = Carbon::now();
         $from = $now->copy()->subMinutes((int) config('clinic.otp_alarm.window_minutes'));
@@ -63,11 +76,19 @@ class OtpAlarmMonitor
 
         // A code typed at any point in the window means codes are getting
         // through, whenever it was sent.
-        if (PhoneVerification::query()->where('verified_at', '>=', $from)->exists()) {
+        if (PhoneVerification::query()->where('channel', $channel)->where('verified_at', '>=', $from)->exists()) {
             return null;
         }
 
+        // Codes from before the last alarm on this channel ended were that
+        // alarm's. Counted again, an admin's "SMS works again" would reopen
+        // it on the next check: during the override no SMS code is sent,
+        // so none is typed either.
+        $lastEnded = OtpAlarm::query()->where('channel', $channel)->max('ended_at');
+
         $codes = PhoneVerification::query()
+            ->where('channel', $channel)
+            ->when($lastEnded !== null, fn ($query) => $query->where('created_at', '>', $lastEnded))
             ->where('created_at', '>=', $from)
             ->where('created_at', '<=', $until)
             ->whereNull('verified_at')
@@ -84,6 +105,7 @@ class OtpAlarmMonitor
         $names = Clinic::query()->whereIn('id', $codes->pluck('clinic_id')->unique())->pluck('name', 'id');
 
         $alarm = OtpAlarm::create([
+            'channel' => $channel,
             'started_at' => $codes->first()->created_at,
             'codes' => $codes->count(),
             'phones' => $phones,
@@ -93,12 +115,13 @@ class OtpAlarmMonitor
                     ->map(fn (int $count, int $id): array => ['name' => $names[$id] ?? '#'.$id, 'codes' => $count])
                     ->values()
                     ->all(),
-                'last_typed_at' => PhoneVerification::query()->max('verified_at'),
+                'last_typed_at' => PhoneVerification::query()->where('channel', $channel)->max('verified_at'),
             ],
         ]);
 
         Log::critical('Verification codes are not reaching patients.', [
             'alarm' => $alarm->id,
+            'channel' => $channel->value,
             'since' => $alarm->started_at->toDateTimeString(),
             'codes' => $alarm->codes,
             'phones' => $alarm->phones,
@@ -110,10 +133,16 @@ class OtpAlarmMonitor
         return $alarm;
     }
 
-    /** An open alarm closes on the first code typed after it started. */
+    /**
+     * An open alarm closes on the first code of its channel typed after it
+     * started. While SMS is down and WhatsApp is on, every code goes by
+     * WhatsApp and none of them closes it: the admin does, with "SMS works
+     * again" on the settings page (close()).
+     */
     private function follow(OtpAlarm $alarm): ?OtpAlarm
     {
         $typed = PhoneVerification::query()
+            ->where('channel', $alarm->channel ?? OtpChannel::SMS)
             ->where('verified_at', '>', $alarm->started_at)
             ->min('verified_at');
 
@@ -124,9 +153,23 @@ class OtpAlarmMonitor
             return $alarm;
         }
 
-        $alarm->update(['ended_at' => Carbon::parse($typed)]);
+        $this->close($alarm, Carbon::parse($typed));
 
-        Log::info('Verification codes are reaching patients again.', ['alarm' => $alarm->id]);
+        return null;
+    }
+
+    /**
+     * Ends the alarm and tells whoever heard it started. Also the admin's
+     * "SMS works again" button, which closes it now, as `$by`: then the
+     * messages say an admin closed it, not that a patient typed a code.
+     */
+    public function close(OtpAlarm $alarm, ?Carbon $at = null, ?User $by = null): void
+    {
+        $alarm->update(['ended_at' => $at ?? Carbon::now(), 'closed_by' => $by?->id]);
+
+        Log::info($by === null
+            ? 'Verification codes are reaching patients again.'
+            : 'Verification code alarm closed by an admin.', ['alarm' => $alarm->id, 'by' => $by?->id]);
 
         // Only a channel that said it broke is told it is fixed.
         $emailed = $alarm->emailed_at !== null && $this->email($alarm, recovered: true);
@@ -135,8 +178,6 @@ class OtpAlarmMonitor
         if ($emailed || $whatsapped) {
             $alarm->update(['recovery_sent_at' => Carbon::now()]);
         }
-
-        return null;
     }
 
     private function notify(OtpAlarm $alarm): void
@@ -188,7 +229,9 @@ class OtpAlarmMonitor
         }
 
         // Only the time: the message stays short, and the email has the rest.
-        $variables = [$this->time($recovered ? $alarm->ended_at : $alarm->started_at)];
+        // The templates' fixed text names no channel, so a WhatsApp alarm,
+        // and an alarm an admin closed by hand, say so after the time.
+        $variables = [$this->time($recovered ? $alarm->ended_at : $alarm->started_at).$this->suffix($alarm, $recovered)];
 
         $reached = false;
 
@@ -202,6 +245,17 @@ class OtpAlarmMonitor
         }
 
         return $reached;
+    }
+
+    /** Nothing for an SMS alarm a code closed: those read as they always did. */
+    private function suffix(OtpAlarm $alarm, bool $recovered): string
+    {
+        $parts = array_filter([
+            ($alarm->channel ?? OtpChannel::SMS) === OtpChannel::SMS ? null : __('otp_alarm.whatsapp.channel', ['channel' => $alarm->channel->label('ar')], 'ar'),
+            $recovered && $alarm->closed_by !== null ? __('otp_alarm.whatsapp.closed_by_hand', [], 'ar') : null,
+        ]);
+
+        return $parts === [] ? '' : ' '.implode(' ', $parts);
     }
 
     /** "17/11 الساعة 08:15" — Cairo wall clock, as the app stores it. */

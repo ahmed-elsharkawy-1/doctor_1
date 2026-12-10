@@ -3,6 +3,7 @@
 namespace App\Livewire\Patient;
 
 use App\Enums\BookingConfirmVersion;
+use App\Enums\OtpChannel;
 use App\Exceptions\ApiException;
 use App\Exceptions\BookingConfirmVersionChanged;
 use App\Models\Booking;
@@ -63,6 +64,13 @@ class BookVisit extends Component
     public string $phone = '';
 
     public string $code = '';
+
+    /**
+     * The channel the patient picked for their code, when the admin has both
+     * on. Empty for the usual one. Checked again on the server when the code
+     * is sent, so an edited value can only ever get the usual channel.
+     */
+    public string $otpVia = '';
 
     public ?int $visitTypeId = null;
 
@@ -281,12 +289,19 @@ class BookVisit extends Component
             'stepCount' => $this->service()->requiresOtp($this->clinic()) ? 3 : 2,
             'requiresOtp' => $this->service()->requiresOtp($this->clinic()),
             'sendsWhatsApp' => $clinic->sendsWhatsApp(),
-            'otpChannel' => $this->service()->otpChannel(),
+            'otpChoices' => $otpChoices = $this->service()->otpChoices(),
+            // What the page says the code arrives by: the patient's pick
+            // while the admin still allows it, the usual channel otherwise.
+            'otpPicked' => $otpPicked = in_array(OtpChannel::tryFrom($this->otpVia), $otpChoices, true)
+                ? OtpChannel::from($this->otpVia)
+                : $otpChoices[0],
+            'otpChannel' => $otpPicked->label(),
             'holdMinutes' => (int) config('clinic.self_booking.hold_ttl_minutes'),
             'showPrice' => (bool) config('clinic.self_booking.show_price'),
             'codeLength' => (int) config('clinic.self_booking.otp.length'),
             'codeMinutes' => (int) config('clinic.self_booking.otp.ttl_minutes'),
             'resendSeconds' => (int) config('clinic.self_booking.otp.resend_cooldown'),
+            ...$this->codeChannelView($clinic, $stage),
         ])
             ->layout('components.layouts.patient')
             ->title(__('booking.self_booking.title', [
@@ -404,7 +419,7 @@ class BookVisit extends Component
         $notice = function () use (&$sent): ?string {
             return match (true) {
                 ! $this->service()->requiresOtp($this->clinic()) => null,
-                $sent => __('patient.otp.sent'),
+                $sent => $this->fallbackNotice() ?? __('patient.otp.sent'),
                 default => __('patient.otp.still_valid'),
             };
         };
@@ -422,19 +437,40 @@ class BookVisit extends Component
                 return;
             }
 
-            $sent = $this->service()->requestCode($clinic, $this->phone, request()->ip());
+            $sent = $this->service()->requestCode(
+                $clinic, $this->phone, request()->ip(), OtpChannel::tryFrom($this->otpVia),
+            );
 
             $this->clearCode();
             $this->step = 3;
         }, $notice);
     }
 
-    public function resendCode(): void
+    /**
+     * A new code. `$via` is the "send it by SMS / on WhatsApp" link; the
+     * service ignores it unless the admin allows that switch.
+     */
+    public function resendCode(?string $via = null): void
     {
-        $this->run(function (): void {
-            $this->service()->resendCode($this->clinic(), $this->phone, request()->ip());
+        $this->run(function () use ($via): void {
+            $this->service()->resendCode(
+                $this->clinic(), $this->phone, request()->ip(), OtpChannel::tryFrom((string) $via),
+            );
             $this->clearCode();
-        }, __('patient.otp.sent'));
+        }, fn (): string => $this->fallbackNotice() ?? __('patient.otp.sent'));
+    }
+
+    /**
+     * "We could not send on WhatsApp, so we sent it by SMS", when the newest
+     * code went out on the fallback channel. Null when it did not.
+     */
+    private function fallbackNotice(): ?string
+    {
+        $current = $this->service()->currentCode($this->clinic(), $this->phone);
+
+        return $current?->fell_back
+            ? __('patient.otp.fell_back_to.'.$current->channel->value)
+            : null;
     }
 
     public function verifyCode(): void
@@ -902,6 +938,38 @@ class BookVisit extends Component
     {
         $this->notice = null;
         $this->failed = false;
+    }
+
+    /**
+     * Where the code on screen went, and the other channel the patient may
+     * ask for once the resend cooldown is over.
+     *
+     * Nothing for a code that never went out: every channel refused it, the
+     * page already says so, and "sent on WhatsApp" about it would be false.
+     *
+     * `codeId` keys the countdown, so each new code starts a fresh one:
+     * Alpine keeps its state across Livewire renders otherwise, and the
+     * link would show at once after a resend.
+     *
+     * @return array{codeId: ?int, codeChannel: ?string, codeSentOn: ?string, switchChannel: ?OtpChannel, switchInSeconds: int}
+     */
+    private function codeChannelView(Clinic $clinic, string $stage): array
+    {
+        $current = $stage === 'code' ? $this->service()->currentCode($clinic, $this->phone) : null;
+
+        if ($current === null || $current->sent_at === null) {
+            return ['codeId' => null, 'codeChannel' => null, 'codeSentOn' => null, 'switchChannel' => null, 'switchInSeconds' => 0];
+        }
+
+        $cooldown = (int) config('clinic.self_booking.otp.resend_cooldown');
+
+        return [
+            'codeId' => $current->id,
+            'codeChannel' => $current->channel->label(),
+            'codeSentOn' => __('patient.otp.sent_on.'.$current->channel->value),
+            'switchChannel' => $this->service()->otherOtpChannel($clinic, $this->phone),
+            'switchInSeconds' => max(0, $cooldown - (int) $current->created_at->diffInSeconds(now(), true)),
+        ];
     }
 
     /**

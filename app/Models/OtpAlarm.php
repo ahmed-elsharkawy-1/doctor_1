@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Enums\OtpChannel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * A stretch of time when verification codes were sent and nobody typed
@@ -12,8 +14,10 @@ use Illuminate\Database\Eloquent\Model;
 class OtpAlarm extends Model
 {
     protected $fillable = [
+        'channel',
         'started_at',
         'ended_at',
+        'closed_by',
         'codes',
         'phones',
         'refused',
@@ -26,6 +30,7 @@ class OtpAlarm extends Model
     protected function casts(): array
     {
         return [
+            'channel' => OtpChannel::class,
             'started_at' => 'datetime',
             'ended_at' => 'datetime',
             'codes' => 'integer',
@@ -38,6 +43,12 @@ class OtpAlarm extends Model
         ];
     }
 
+    /** The admin who closed it by hand; null when a typed code did. */
+    public function closedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'closed_by');
+    }
+
     /** @param Builder<self> $query */
     public function scopeOpen(Builder $query): void
     {
@@ -48,5 +59,11 @@ class OtpAlarm extends Model
     public static function current(): ?self
     {
         return static::query()->open()->latest('id')->first();
+    }
+
+    /** The alarm still going on this channel, if there is one. */
+    public static function currentFor(OtpChannel $channel): ?self
+    {
+        return static::query()->open()->where('channel', $channel)->latest('id')->first();
     }
 }

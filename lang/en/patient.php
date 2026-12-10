@@ -24,6 +24,18 @@ return [
         'still_valid' => 'The code we sent you still works — enter it below',
         'send_failed' => 'We could not send the code just now — try again in a minute',
         'not_verified' => 'Confirm the phone number first',
+        'sent_on' => [
+            'whatsapp' => 'Your activation code was sent on WhatsApp',
+            'sms' => 'Your activation code was sent by SMS',
+        ],
+        'fell_back_to' => [
+            'sms' => 'We could not send it on WhatsApp, so we sent the code by SMS',
+            'whatsapp' => 'We could not send it by SMS, so we sent the code on WhatsApp',
+        ],
+        'switch_to' => [
+            'sms' => 'Didn\'t get the code? Send it by SMS',
+            'whatsapp' => 'Didn\'t get the code? Send it on WhatsApp',
+        ],
     ],
 
     // Whether the patient may book on the public booking page.
