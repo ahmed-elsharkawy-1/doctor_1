@@ -263,6 +263,68 @@ class WhatsAppOtpChannelTest extends TestCase
         $this->assertDatabaseMissing('otp_send_attempts', ['channel' => 'sms']);
     }
 
+    public function test_a_timeout_whose_message_holds_the_code_still_does_not_fall_back(): void
+    {
+        config([
+            'clinic.self_booking.otp.channels.fallback' => true,
+            'clinic.self_booking.otp.fixed_code' => '5001',
+        ]);
+        Http::fake([self::ENDPOINT => fn () => throw new ConnectionException(
+            'cURL error 28: Operation timed out after 5001 milliseconds with 0 bytes received',
+        )]);
+
+        try {
+            $this->service()->request($this->clinic, self::PHONE);
+            $this->fail('A timed-out code is reported, not sent twice.');
+        } catch (ApiException) {
+        }
+
+        $this->assertSame([], $this->sms->sent);
+        $this->assertSame(
+            'cURL error 28: Operation timed out after [code] milliseconds with 0 bytes received',
+            OtpSendAttempt::sole()->error,
+        );
+    }
+
+    public function test_only_the_code_itself_is_masked_in_a_stored_error(): void
+    {
+        config(['clinic.self_booking.otp.fixed_code' => '1310']);
+        Http::fake([self::ENDPOINT => Http::response(
+            ['error' => ['message' => '(#131026) Message undeliverable; parameter 1310', 'code' => 131026]], 400,
+        )]);
+
+        try {
+            $this->service()->request($this->clinic, self::PHONE);
+        } catch (ApiException) {
+        }
+
+        $this->assertSame('(#131026) Message undeliverable; parameter [code]', OtpSendAttempt::sole()->error);
+    }
+
+    public function test_a_receipt_that_beats_the_attempt_row_is_applied_once_it_is_saved(): void
+    {
+        $this->webhook('wamid.EARLY', 'failed', 131026);
+        $this->assertSame(0, OtpSendAttempt::count());
+
+        Http::fake([self::ENDPOINT => Http::response(['messages' => [['id' => 'wamid.EARLY']]])]);
+        $this->service()->request($this->clinic, self::PHONE);
+
+        $this->assertDatabaseHas('otp_send_attempts', [
+            'provider_message_id' => 'wamid.EARLY', 'status' => 'failed', 'error_code' => '131026',
+        ]);
+    }
+
+    public function test_a_later_delivered_receipt_does_not_hide_a_parked_failure(): void
+    {
+        $this->webhook('wamid.EARLY', 'failed', 131026);
+        $this->webhook('wamid.EARLY', 'delivered');
+
+        Http::fake([self::ENDPOINT => Http::response(['messages' => [['id' => 'wamid.EARLY']]])]);
+        $this->service()->request($this->clinic, self::PHONE);
+
+        $this->assertSame('failed', OtpSendAttempt::sole()->status);
+    }
+
     public function test_a_refused_connection_still_falls_back(): void
     {
         config(['clinic.self_booking.otp.channels.fallback' => true]);
@@ -337,6 +399,21 @@ class WhatsAppOtpChannelTest extends TestCase
             'status' => 'failed',
             'error_code' => '131026',
         ]);
+    }
+
+    private function webhook(string $wamid, string $state, ?int $error = null): void
+    {
+        $body = json_encode(['entry' => [['changes' => [['value' => ['statuses' => [array_filter([
+            'id' => $wamid,
+            'status' => $state,
+            'timestamp' => (string) Carbon::now()->timestamp,
+            'errors' => $error === null ? null : [['code' => $error, 'title' => 'Message undeliverable']],
+        ])]]]]]]]);
+
+        $this->call('POST', '/webhooks/whatsapp', [], [], [], $this->transformHeadersToServerVars([
+            'X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $body, 'secret'),
+            'Content-Type' => 'application/json',
+        ]), $body)->assertOk();
     }
 
     private function assertCodeNowhere(string $code): void

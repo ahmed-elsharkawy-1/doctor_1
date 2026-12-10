@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Livewire\Exceptions\MethodNotFoundException;
 use Livewire\Livewire;
 use Tests\Support\RecordingMessageSender;
 use Tests\Support\RecordingOtpSender;
@@ -254,10 +255,25 @@ class OtpChannelSettingsTest extends TestCase
 
         Livewire::test(SystemSettingsPage::class)
             ->assertSee(__('filament.system_settings.otp_override.heading'))
-            ->call('closeSmsAlarm');
+            ->callAction(TestAction::make('smsWorksAgain')->schemaComponent('otp_channels.otp_override'))
+            ->assertNotified(__('filament.system_settings.otp_override.closed'));
 
         $this->assertNotNull($alarm->fresh()->ended_at);
+        $this->assertSame($this->admin->id, $alarm->fresh()->closed_by);
         $this->assertSame(OtpChannel::SMS, app(OtpChannelResolver::class)->channel());
+    }
+
+    public function test_the_page_methods_behind_the_actions_cannot_be_called_directly(): void
+    {
+        foreach (['sendTestOtp', 'closeSmsAlarm'] as $method) {
+            try {
+                Livewire::test(SystemSettingsPage::class)->call($method, ['channel' => 'email', 'phone' => 'x']);
+                $this->fail("[{$method}] is callable from the browser.");
+            } catch (MethodNotFoundException) {
+            }
+        }
+
+        $this->assertDatabaseCount('otp_send_attempts', 0);
     }
 
     public function test_the_last_seven_days_are_counted_per_channel(): void

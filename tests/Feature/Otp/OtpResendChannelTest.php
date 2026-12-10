@@ -7,6 +7,7 @@ use App\Enums\DayOfWeek;
 use App\Enums\OtpChannel;
 use App\Exceptions\ApiException;
 use App\Livewire\Patient\BookVisit;
+use App\Models\Clinic;
 use App\Models\OtpAlarm;
 use App\Services\Messaging\OtpSender;
 use App\Services\V1\Booking\PatientBookingService;
@@ -146,6 +147,62 @@ class OtpResendChannelTest extends TestCase
 
         $this->assertSame([], $this->sms->sent);
         $this->assertCount(2, $this->whatsapp);
+    }
+
+    public function test_the_switch_countdown_starts_again_for_each_new_code(): void
+    {
+        config(['clinic.self_booking.otp.channels.active' => 'sms']);
+        $page = $this->codeScreen();
+        $first = $page->viewData('codeId');
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+        $page->call('$refresh')->assertViewHas('switchInSeconds', 0);
+
+        $page->call('resendCode')
+            ->assertSet('failed', false)
+            ->assertViewHas('switchInSeconds', 60);
+
+        $this->assertNotSame($first, $page->viewData('codeId'));
+        $this->assertStringContainsString('wire:key="switch-channel-'.$page->viewData('codeId').'"', $page->html());
+    }
+
+    public function test_after_a_fallback_the_failed_channel_is_not_offered(): void
+    {
+        $this->whatsappError = ['message' => 'Template parameter missing', 'code' => 131008];
+
+        $this->codeScreen()
+            ->assertSet('notice', __('patient.otp.fell_back_to.sms'))
+            ->assertViewHas('switchChannel', null)
+            ->assertDontSee(__('patient.otp.switch_to.whatsapp'));
+
+        // Asked for anyway, it is a normal resend.
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+        app(PatientBookingService::class)->resendCode($this->clinic, self::PHONE, null, OtpChannel::WHATSAPP);
+        $this->assertCount(2, $this->sms->sent);
+    }
+
+    public function test_a_code_that_never_went_out_is_not_called_sent(): void
+    {
+        $page = $this->codeScreen()->assertSee(__('patient.otp.sent_on.whatsapp'));
+
+        // Both channels refuse the resend.
+        $this->whatsappError = ['message' => 'Refused', 'code' => 131000];
+        $this->app->instance(OtpSender::class, new class implements OtpSender
+        {
+            public function send(Clinic $clinic, string $phone, string $code, string $reference): void
+            {
+                throw new \RuntimeException('ZADX is down.');
+            }
+        });
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+
+        $page->call('resendCode')
+            ->assertSet('failed', true)
+            ->assertSet('notice', __('patient.otp.send_failed'))
+            ->assertDontSee(__('patient.otp.sent_on.whatsapp'))
+            ->assertDontSee(__('patient.otp.sent_on.sms'))
+            ->assertViewHas('codeSentOn', null);
     }
 
     public function test_no_other_channel_without_the_fallback(): void

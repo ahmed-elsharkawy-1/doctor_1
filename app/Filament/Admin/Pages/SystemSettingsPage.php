@@ -263,6 +263,7 @@ class SystemSettingsPage extends Page
             ])
             ->schema([
                 Callout::make(__('filament.system_settings.otp_override.heading'))
+                    ->key('otp_override')
                     ->description(__('filament.system_settings.otp_override.body'))
                     ->warning()
                     ->visible(fn (): bool => app(OtpChannelResolver::class)->smsAlarmOverride())
@@ -350,8 +351,13 @@ class SystemSettingsPage extends Page
         return $state;
     }
 
-    /** @param  array{phone: string, channel: string}  $data */
-    public function sendTestOtp(array $data): void
+    /**
+     * Only reached through the action, after its form is validated: not a
+     * public Livewire method a request could call with anything.
+     *
+     * @param  array{phone: string, channel: string}  $data
+     */
+    private function sendTestOtp(array $data): void
     {
         /** @var User $user */
         $user = Auth::user();
@@ -383,12 +389,15 @@ class SystemSettingsPage extends Page
     }
 
     /** "SMS works again": ends the alarm, so codes follow the active channel. */
-    public function closeSmsAlarm(): void
+    private function closeSmsAlarm(): void
     {
         $alarm = OtpAlarm::currentFor(OtpChannel::SMS);
 
         if ($alarm !== null) {
-            app(OtpAlarmMonitor::class)->close($alarm);
+            /** @var User $user */
+            $user = Auth::user();
+
+            app(OtpAlarmMonitor::class)->close($alarm, by: $user);
         }
 
         Notification::make()->success()->title(__('filament.system_settings.otp_override.closed'))->send();

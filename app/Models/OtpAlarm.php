@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\OtpChannel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * A stretch of time when verification codes were sent and nobody typed
@@ -16,6 +17,7 @@ class OtpAlarm extends Model
         'channel',
         'started_at',
         'ended_at',
+        'closed_by',
         'codes',
         'phones',
         'refused',
@@ -39,6 +41,12 @@ class OtpAlarm extends Model
             'whatsapped_at' => 'datetime',
             'recovery_sent_at' => 'datetime',
         ];
+    }
+
+    /** The admin who closed it by hand; null when a typed code did. */
+    public function closedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'closed_by');
     }
 
     /** @param Builder<self> $query */

@@ -288,7 +288,7 @@
                              fallback. Shown once the resend cooldown is over:
                              before that the server would refuse it anyway. --}}
                         @if ($switchChannel)
-                            <div x-data="{ left: {{ $switchInSeconds }} }"
+                            <div wire:key="switch-channel-{{ $codeId }}" x-data="{ left: {{ $switchInSeconds }} }"
                                  x-init="if (left > 0) { const t = setInterval(() => { if (--left <= 0) clearInterval(t) }, 1000) }"
                                  style="margin-top: 8px">
                                 <div x-show="left <= 0" @if ($switchInSeconds > 0) style="display: none" @endif>

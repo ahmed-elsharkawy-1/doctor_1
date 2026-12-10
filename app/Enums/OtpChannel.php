@@ -17,8 +17,8 @@ enum OtpChannel: string
     }
 
     /** The channel's name, for the patient page and the admin panel. */
-    public function label(): string
+    public function label(?string $locale = null): string
     {
-        return __('booking.self_booking.channel_'.$this->value);
+        return __('booking.self_booking.channel_'.$this->value, [], $locale);
     }
 }

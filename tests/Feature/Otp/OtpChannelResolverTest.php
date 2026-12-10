@@ -3,12 +3,15 @@
 namespace Tests\Feature\Otp;
 
 use App\Enums\OtpChannel;
+use App\Mail\OtpAlarmMail;
 use App\Models\Clinic;
 use App\Models\OtpAlarm;
 use App\Models\PhoneVerification;
+use App\Models\User;
 use App\Services\Messaging\MessageSender;
 use App\Services\Messaging\Otp\OtpChannelResolver;
 use App\Services\Messaging\OtpAlarmMonitor;
+use Database\Seeders\MessageTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
@@ -73,6 +76,70 @@ class OtpChannelResolverTest extends TestCase
         $this->channels(active: 'whatsapp', sms: true, whatsapp: false, fallback: false);
 
         $this->assertSame(OtpChannel::SMS, $this->resolver()->channel());
+    }
+
+    public function test_with_both_channels_off_it_is_sms(): void
+    {
+        $this->channels(active: 'whatsapp', sms: false, whatsapp: false, fallback: false);
+
+        $this->assertSame(OtpChannel::SMS, $this->resolver()->channel());
+    }
+
+    public function test_a_whatsapp_alarm_mail_names_whatsapp_and_what_to_check(): void
+    {
+        $alarm = $this->openAlarm(OtpChannel::WHATSAPP);
+
+        $mail = new OtpAlarmMail($alarm, recovered: false);
+        $html = $mail->render();
+
+        $this->assertStringContainsString(__('otp_alarm.mail.channel', ['channel' => 'واتساب'], 'ar'), $html);
+        $this->assertStringContainsString('WhatsApp Manager', $html);
+        $this->assertStringContainsString('واتساب', $mail->envelope()->subject);
+    }
+
+    public function test_a_whatsapp_alarm_names_its_channel_on_whatsapp(): void
+    {
+        $sender = new RecordingMessageSender;
+        $this->app->instance(MessageSender::class, $sender);
+        $this->seed(MessageTemplateSeeder::class);
+        $this->alarmThresholds();
+        config(['clinic.otp_alarm.whatsapp_numbers' => '01000000001']);
+
+        $this->untypedCodes(Clinic::factory()->create(), OtpChannel::WHATSAPP, [10, 15, 20, 25, 30]);
+        app(OtpAlarmMonitor::class)->check();
+
+        $this->assertStringEndsWith('(على واتساب)', $sender->templates[0]['variables'][0]);
+    }
+
+    public function test_closing_by_hand_says_so_instead_of_claiming_a_code_was_typed(): void
+    {
+        $sender = new RecordingMessageSender;
+        $this->app->instance(MessageSender::class, $sender);
+        $this->seed(MessageTemplateSeeder::class);
+        $this->alarmThresholds();
+        config(['clinic.otp_alarm.whatsapp_numbers' => '01000000001']);
+        $admin = User::factory()->superAdmin()->create(['name' => 'Mona']);
+
+        $this->untypedCodes(Clinic::factory()->create(), OtpChannel::SMS, [10, 15, 20, 25, 30]);
+        $alarm = app(OtpAlarmMonitor::class)->check();
+
+        app(OtpAlarmMonitor::class)->close($alarm, by: $admin);
+
+        Mail::assertSent(OtpAlarmMail::class, function (OtpAlarmMail $mail): bool {
+            if (! $mail->recovered) {
+                return false;
+            }
+
+            $html = $mail->render();
+
+            return str_contains($html, 'أغلق Mona التنبيه')
+                && ! str_contains($html, 'كتب عميل كود التأكيد')
+                && str_contains($mail->envelope()->subject, 'يدويًا');
+        });
+
+        $last = end($sender->templates);
+        $this->assertSame('otp_alarm_recovered', $last['template']);
+        $this->assertStringEndsWith('(أغلقه المسؤول يدويًا)', $last['variables'][0]);
     }
 
     public function test_the_fallback_needs_the_switch_and_both_channels(): void

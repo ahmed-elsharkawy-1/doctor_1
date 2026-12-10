@@ -929,19 +929,27 @@ class BookVisit extends Component
      * Where the code on screen went, and the other channel the patient may
      * ask for once the resend cooldown is over.
      *
-     * @return array{codeChannel: ?string, codeSentOn: ?string, switchChannel: ?OtpChannel, switchInSeconds: int}
+     * Nothing for a code that never went out: every channel refused it, the
+     * page already says so, and "sent on WhatsApp" about it would be false.
+     *
+     * `codeId` keys the countdown, so each new code starts a fresh one:
+     * Alpine keeps its state across Livewire renders otherwise, and the
+     * link would show at once after a resend.
+     *
+     * @return array{codeId: ?int, codeChannel: ?string, codeSentOn: ?string, switchChannel: ?OtpChannel, switchInSeconds: int}
      */
     private function codeChannelView(Clinic $clinic, string $stage): array
     {
         $current = $stage === 'code' ? $this->service()->currentCode($clinic, $this->phone) : null;
 
-        if ($current === null) {
-            return ['codeChannel' => null, 'codeSentOn' => null, 'switchChannel' => null, 'switchInSeconds' => 0];
+        if ($current === null || $current->sent_at === null) {
+            return ['codeId' => null, 'codeChannel' => null, 'codeSentOn' => null, 'switchChannel' => null, 'switchInSeconds' => 0];
         }
 
         $cooldown = (int) config('clinic.self_booking.otp.resend_cooldown');
 
         return [
+            'codeId' => $current->id,
             'codeChannel' => $current->channel->label(),
             'codeSentOn' => __('patient.otp.sent_on.'.$current->channel->value),
             'switchChannel' => $this->service()->otherOtpChannel($clinic, $this->phone),

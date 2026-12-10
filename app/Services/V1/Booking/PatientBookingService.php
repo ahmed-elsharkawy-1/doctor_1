@@ -464,36 +464,35 @@ class PatientBookingService
     /**
      * The channel the patient may switch to for a new code, or null: the
      * fallback must be on, with both channels enabled.
+     *
+     * None after a fallback: the other channel is the one that just failed,
+     * and asking it again would fail again, fall back again, and replace the
+     * code the patient may be reading.
      */
     public function otherOtpChannel(Clinic $clinic, string $phone): ?OtpChannel
     {
-        $current = $this->currentCode($clinic, $phone)?->channel ?? $this->otpChannels->channel();
+        $current = $this->currentCode($clinic, $phone);
 
-        return $this->otpChannels->fallbackFor($current);
+        if ($current?->fell_back) {
+            return null;
+        }
+
+        return $this->otpChannels->fallbackFor($current?->channel ?? $this->otpChannels->channel());
     }
 
     /**
-     * What the patient should be told the code arrives by.
+     * What the patient should be told the code arrives by: the channel the
+     * next code actually goes on. That is the one the admin set on the
+     * system settings page, or WhatsApp while the alarm says SMS is down.
      *
-     * Derived from the bound driver rather than written into the copy, so the
-     * wording cannot go stale the day the channel changes — which it will,
-     * once Meta approves an authentication template and codes move back to
-     * WhatsApp.
+     * Not read from CLINIC_OTP_DRIVER. That only picks the SMS provider
+     * (`zadx`, or `log` while testing); any other value, `cloud_api`
+     * included, sends through the log driver on the SMS path, so naming
+     * WhatsApp for it promised a channel the code never used.
      */
     public function otpChannel(): string
     {
-        // WhatsApp is named only by a driver that actually sends over it.
-        // Everything else is SMS — including `log`, which stands in for the
-        // SMS driver while testing and must not claim a channel of its own.
-        // Defaulting the other way round was wrong: switching to the log
-        // driver made the page promise WhatsApp again.
-        //
-        // Otherwise the channel the admin set on the system settings page, or
-        // WhatsApp while the alarm says SMS is down.
-        return match (config('clinic.self_booking.otp.driver')) {
-            'whatsapp', 'cloud_api' => __('booking.self_booking.channel_whatsapp'),
-            default => $this->otpChannels->channel()->label(),
-        };
+        return $this->otpChannels->channel()->label();
     }
 
     /**

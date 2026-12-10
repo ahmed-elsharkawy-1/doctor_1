@@ -5,6 +5,7 @@ namespace App\Services\Messaging;
 use App\Models\OtpSendAttempt;
 use App\Models\OutboundMessage;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * What Meta tells us happened to a message after it accepted it.
@@ -22,6 +23,8 @@ class DeliveryReceipts
      *
      * `failed` sits top: whatever came before, a failure is the outcome.
      */
+    private const PARKED = 'otp_receipt:';
+
     private const RANK = [
         'queued' => 0,
         'sent' => 1,
@@ -62,6 +65,16 @@ class DeliveryReceipts
         return $message->refresh();
     }
 
+    /** A receipt that arrived before its OTP attempt was saved. */
+    public function applyParkedOtp(string $wamid): void
+    {
+        $status = Cache::pull(self::PARKED.$wamid);
+
+        if (is_array($status) && is_string($status['status'] ?? null) && isset(self::RANK[$status['status']])) {
+            $this->recordOtp($wamid, $status['status'], $status);
+        }
+    }
+
     /**
      * A verification code's later fate. Meta usually reports 131026
      * ("undeliverable") here rather than when the code was sent, so this is
@@ -73,7 +86,22 @@ class DeliveryReceipts
     {
         $attempt = OtpSendAttempt::where('provider_message_id', $wamid)->first();
 
-        if ($attempt === null || self::RANK[$state] <= (self::RANK[$attempt->status] ?? 0)) {
+        // Meta can call back before the sender has saved the attempt with
+        // this wamid. Parked for a few minutes, and applied by the sender
+        // right after it saves (applyParkedOtp). Most unknown wamids are
+        // simply not ours, and expire unread. Only the most serious state is
+        // kept, so a later "delivered" does not hide an earlier "failed".
+        if ($attempt === null) {
+            $parked = Cache::get(self::PARKED.$wamid);
+
+            if (! is_array($parked) || self::RANK[$state] > (self::RANK[$parked['status'] ?? ''] ?? -1)) {
+                Cache::put(self::PARKED.$wamid, $status, now()->addMinutes(10));
+            }
+
+            return;
+        }
+
+        if (self::RANK[$state] <= (self::RANK[$attempt->status] ?? 0)) {
             return;
         }
 

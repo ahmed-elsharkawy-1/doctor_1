@@ -8,6 +8,7 @@ use App\Models\Clinic;
 use App\Models\MessageTemplate;
 use App\Models\OtpAlarm;
 use App\Models\PhoneVerification;
+use App\Models\User;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -159,13 +160,16 @@ class OtpAlarmMonitor
 
     /**
      * Ends the alarm and tells whoever heard it started. Also the admin's
-     * "SMS works again" button, which closes it now.
+     * "SMS works again" button, which closes it now, as `$by`: then the
+     * messages say an admin closed it, not that a patient typed a code.
      */
-    public function close(OtpAlarm $alarm, ?Carbon $at = null): void
+    public function close(OtpAlarm $alarm, ?Carbon $at = null, ?User $by = null): void
     {
-        $alarm->update(['ended_at' => $at ?? Carbon::now()]);
+        $alarm->update(['ended_at' => $at ?? Carbon::now(), 'closed_by' => $by?->id]);
 
-        Log::info('Verification codes are reaching patients again.', ['alarm' => $alarm->id]);
+        Log::info($by === null
+            ? 'Verification codes are reaching patients again.'
+            : 'Verification code alarm closed by an admin.', ['alarm' => $alarm->id, 'by' => $by?->id]);
 
         // Only a channel that said it broke is told it is fixed.
         $emailed = $alarm->emailed_at !== null && $this->email($alarm, recovered: true);
@@ -225,7 +229,9 @@ class OtpAlarmMonitor
         }
 
         // Only the time: the message stays short, and the email has the rest.
-        $variables = [$this->time($recovered ? $alarm->ended_at : $alarm->started_at)];
+        // The templates' fixed text names no channel, so a WhatsApp alarm,
+        // and an alarm an admin closed by hand, say so after the time.
+        $variables = [$this->time($recovered ? $alarm->ended_at : $alarm->started_at).$this->suffix($alarm, $recovered)];
 
         $reached = false;
 
@@ -239,6 +245,17 @@ class OtpAlarmMonitor
         }
 
         return $reached;
+    }
+
+    /** Nothing for an SMS alarm a code closed: those read as they always did. */
+    private function suffix(OtpAlarm $alarm, bool $recovered): string
+    {
+        $parts = array_filter([
+            ($alarm->channel ?? OtpChannel::SMS) === OtpChannel::SMS ? null : __('otp_alarm.whatsapp.channel', ['channel' => $alarm->channel->label('ar')], 'ar'),
+            $recovered && $alarm->closed_by !== null ? __('otp_alarm.whatsapp.closed_by_hand', [], 'ar') : null,
+        ]);
+
+        return $parts === [] ? '' : ' '.implode(' ', $parts);
     }
 
     /** "17/11 الساعة 08:15" — Cairo wall clock, as the app stores it. */

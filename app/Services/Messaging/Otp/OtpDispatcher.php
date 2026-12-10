@@ -7,6 +7,7 @@ use App\Exceptions\WhatsAppApiException;
 use App\Models\Clinic;
 use App\Models\OtpSendAttempt;
 use App\Models\PhoneVerification;
+use App\Services\Messaging\DeliveryReceipts;
 use Exception;
 use Illuminate\Http\Client\ConnectionException;
 use RuntimeException;
@@ -30,7 +31,17 @@ class OtpDispatcher
     /** The row the last try wrote. */
     private ?OtpSendAttempt $last = null;
 
-    public function __construct(private readonly OtpChannelResolver $resolver) {}
+    /**
+     * Whether the last try timed out. Decided on the provider's own
+     * exception, before the code is taken out of its message: cleaning it
+     * must not turn a timeout into an ordinary failure that falls back.
+     */
+    private bool $lastTimedOut = false;
+
+    public function __construct(
+        private readonly OtpChannelResolver $resolver,
+        private readonly DeliveryReceipts $receipts,
+    ) {}
 
     /**
      * @throws Exception the last failure, when no channel took the code
@@ -52,7 +63,7 @@ class OtpDispatcher
             // on the other channel would mean two messages, two charges
             // against the hourly cap, and "we could not send on WhatsApp"
             // about a message that arrived.
-            $other = $this->timedOut($first) ? null : $this->resolver->fallbackFor($channel);
+            $other = $this->lastTimedOut ? null : $this->resolver->fallbackFor($channel);
 
             if ($other === null) {
                 throw $first;
@@ -115,9 +126,12 @@ class OtpDispatcher
             'is_test' => $test,
         ];
 
+        $this->lastTimedOut = false;
+
         try {
             $id = $this->sender($channel)->send($clinic, $phone, $code, $reference);
         } catch (Exception $e) {
+            $this->lastTimedOut = $this->timedOut($e);
             $e = $this->withoutCode($e, $code);
 
             $this->last = OtpSendAttempt::create($row + [
@@ -134,6 +148,12 @@ class OtpDispatcher
             'provider_message_id' => $id,
         ]);
 
+        // Meta can report on a message before this row exists. Such a
+        // receipt was parked by DeliveryReceipts; it applies now.
+        if ($id !== null) {
+            $this->receipts->applyParkedOtp($id);
+        }
+
         return $id;
     }
 
@@ -142,18 +162,25 @@ class OtpDispatcher
      * may quote the parameter back ("Invalid parameter 4821"), and whatever
      * is thrown from here is reported to the log. Not chained: the original
      * would be logged as the previous exception.
+     *
+     * Only the code as a whole number: the same digits inside another one
+     * (131026, 15001 ms) are left as they are.
      */
     private function withoutCode(Exception $e, string $code): Exception
     {
-        if (! str_contains($e->getMessage(), $code)) {
+        $pattern = '/(?<!\d)'.preg_quote($code, '/').'(?!\d)/';
+
+        if (preg_match($pattern, $e->getMessage()) !== 1) {
             return $e;
         }
 
-        $message = str_replace($code, '[code]', $e->getMessage());
+        $message = (string) preg_replace($pattern, '[code]', $e->getMessage());
 
-        return $e instanceof WhatsAppApiException
-            ? new WhatsAppApiException($message, $e->metaCode, $e->httpStatus)
-            : new RuntimeException($message);
+        return match (true) {
+            $e instanceof WhatsAppApiException => new WhatsAppApiException($message, $e->metaCode, $e->httpStatus),
+            $e instanceof ConnectionException => new ConnectionException($message),
+            default => new RuntimeException($message),
+        };
     }
 
     /**

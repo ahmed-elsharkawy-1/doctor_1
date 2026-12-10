@@ -45,11 +45,11 @@ class OtpChannelResolver
     {
         $picked = OtpChannel::tryFrom((string) $this->settings->value(self::ACTIVE)) ?? OtpChannel::SMS;
 
-        if ($this->enabled($picked) || ! $this->enabled($picked->other())) {
-            return $picked;
-        }
-
-        return $picked->other();
+        return match (true) {
+            $this->enabled($picked) => $picked,
+            $this->enabled($picked->other()) => $picked->other(),
+            default => OtpChannel::SMS,
+        };
     }
 
     /** Whether SMS is down by the alarm and codes are going by WhatsApp. */
