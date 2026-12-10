@@ -98,13 +98,19 @@ class SystemSettings
         ]);
 
         // Every change on record: who, when, from what, to what. `old` is what
-        // the app was using, .env's value included.
-        SystemSettingChange::create([
-            'key' => $key,
-            'old_value' => $old,
-            'new_value' => $this->cast($key, $value),
-            'user_id' => $by?->id,
-        ]);
+        // the app was using, .env's value included. A save that leaves the
+        // value as it was is not a change: logging it filled the admin's
+        // "latest changes" with "on → on".
+        $new = $this->cast($key, $value);
+
+        if ($this->cast($key, $old) !== $new) {
+            SystemSettingChange::create([
+                'key' => $key,
+                'old_value' => $old,
+                'new_value' => $new,
+                'user_id' => $by?->id,
+            ]);
+        }
 
         Cache::forget(self::CACHE_KEY);
 

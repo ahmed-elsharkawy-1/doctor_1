@@ -13,7 +13,7 @@ return [
             'site' => 'Public website contacts',
             'otp_alarm' => 'Alarm for codes that do not arrive',
             'otp_channels' => 'Activation code (OTP)',
-            'otp_channels_hint' => 'Which channels may carry the activation code, and the one patients see. A change applies to the next code at once.',
+            'otp_channels_hint' => 'Which channels may carry the activation code, and the one picked for patients by default. A change applies to the next code at once.',
             'otp_alarm_hint' => 'If patients asked for codes for several numbers and nobody typed any, an alert goes out by email and WhatsApp, and another when codes work again.',
             'site_hint' => 'Shown on elayadah.com. An empty field shows no button.',
         ],

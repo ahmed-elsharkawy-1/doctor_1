@@ -121,6 +121,18 @@ class OtpChannelSettingsTest extends TestCase
         $this->assertDatabaseMissing('system_setting_changes', ['key' => self::SMS]);
     }
 
+    public function test_saving_a_value_unchanged_is_not_logged(): void
+    {
+        app(SystemSettings::class)->set(self::SMS, true, $this->admin);
+        app(SystemSettings::class)->set(self::ACTIVE, 'sms', $this->admin);
+
+        $this->assertDatabaseCount('system_setting_changes', 0);
+
+        app(SystemSettings::class)->set(self::ACTIVE, 'whatsapp', $this->admin);
+
+        $this->assertDatabaseCount('system_setting_changes', 1);
+    }
+
     public function test_both_channels_cannot_be_switched_off(): void
     {
         Livewire::test(SystemSettingsPage::class)
