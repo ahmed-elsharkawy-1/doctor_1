@@ -77,6 +77,16 @@ class PatientLinksTest extends TestCase
         $this->assertNotSame(NameKey::for('عزة السيد حسن'), NameKey::for('عزة السيد علي'));
     }
 
+    /** A name may be 255 characters; the key fits its 191-character column. */
+    public function test_a_long_name_still_saves_and_keys(): void
+    {
+        $name = trim(str_repeat('محمد ', 51));
+        $patient = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'name' => $name, 'phone' => '+201001119988']);
+
+        $this->assertSame(NameKey::MAX_LENGTH, mb_strlen($patient->fresh()->name_key));
+        $this->assertSame($patient->fresh()->name_key, NameKey::for($name));
+    }
+
     public function test_a_name_of_two_parts_is_never_matched(): void
     {
         $this->assertNull(NameKey::for('منى أحمد'));
@@ -159,6 +169,18 @@ class PatientLinksTest extends TestCase
         $this->links()->link($this->second, $third);
 
         $this->assertSame([$this->first->id, $this->second->id, $third->id], $this->links()->groupIds($this->first));
+    }
+
+    /** A file linked through another one is the same person: nothing left to ask. */
+    public function test_a_file_linked_through_the_chain_is_not_raised(): void
+    {
+        $third = Patient::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'عزة السيد حسن', 'phone' => '+201001112223']);
+
+        $this->links()->link($this->first, $this->second);
+        $this->links()->link($this->second, $third);
+
+        $this->assertSame([], $this->links()->possibleMatches($this->first)->pluck('id')->all());
+        $this->assertSame([], $this->links()->possibleMatches($third)->pluck('id')->all());
     }
 
     public function test_a_clinic_cannot_link_another_clinics_file(): void

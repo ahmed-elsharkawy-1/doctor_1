@@ -108,8 +108,42 @@ class PatientService
         // The phone is no longer unique, so nothing in the table stops a
         // double tap from making the same person twice. One create per number
         // at a time, and a name already on it is that patient.
-        return Cache::lock($this->phoneLock($clinic, $phone), 10)
-            ->block(5, fn (): Patient => $this->createUnlocked($clinic, $name, $phone, $age, $whatsappOptIn));
+        return $this->withPhoneLock($clinic, $phone, fn (): Patient => $this->createUnlocked($clinic, $name, $phone, $age, $whatsappOptIn));
+    }
+
+    /** @var array<string, true> phone locks this process holds now */
+    private static array $heldPhoneLocks = [];
+
+    /**
+     * Runs the callback holding this number's lock: one change to who is on
+     * a number at a time. Taken again inside itself, it simply runs.
+     *
+     * A caller that creates a patient inside a transaction takes it around
+     * the whole transaction (BookingService::create), so the next one waits
+     * until the new patient is committed and visible, not merely inserted.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public function withPhoneLock(Clinic $clinic, PhoneNumber $phone, callable $callback): mixed
+    {
+        $key = $this->phoneLock($clinic, $phone);
+
+        if (isset(self::$heldPhoneLocks[$key])) {
+            return $callback();
+        }
+
+        return Cache::lock($key, 10)->block(5, function () use ($key, $callback): mixed {
+            self::$heldPhoneLocks[$key] = true;
+
+            try {
+                return $callback();
+            } finally {
+                unset(self::$heldPhoneLocks[$key]);
+            }
+        });
     }
 
     private function createUnlocked(Clinic $clinic, string $name, PhoneNumber $phone, ?int $age, bool $whatsappOptIn): Patient
@@ -143,13 +177,32 @@ class PatientService
 
         // Not fillable, on purpose: set here, or the model falls back to the
         // phone's own key and the child shares the mother's.
-        if ($already->isNotEmpty()) {
-            $patient->person_key = PersonKey::forShared($phone->e164, NameKey::for($name) ?? trim($name));
-        }
+        $patient->person_key = $this->personKeyFor($clinic, $phone, $name);
 
         $patient->save();
 
         return $patient;
+    }
+
+    /**
+     * The phone's own key belongs to the first name it was ever given, at any
+     * clinic; everyone else on the number gets a key from number and name. So
+     * the mother keeps one key at every clinic, whoever of the family came to
+     * a clinic first, and her child never shares it.
+     */
+    private function personKeyFor(Clinic $clinic, PhoneNumber $phone, string $name): ?string
+    {
+        $plain = PersonKey::for($phone->e164);
+        $holders = Patient::query()->where('person_key', $plain)->get(['id', 'clinic_id', 'name']);
+
+        $hers = $holders->contains(fn (Patient $holder): bool => NameKey::same($holder->name, $name));
+        $takenHere = $holders->contains(fn (Patient $holder): bool => (int) $holder->clinic_id === (int) $clinic->id);
+
+        if ($holders->isEmpty() || ($hers && ! $takenHere)) {
+            return $plain;
+        }
+
+        return PersonKey::forShared($phone->e164, NameKey::for($name) ?? trim($name));
     }
 
     public function findById(Clinic $clinic, int $patientId): Patient
@@ -246,39 +299,42 @@ class PatientService
 
         // The same lock a new patient on this number takes, so a booking
         // cannot slip somebody onto it between the check and the save.
-        return Cache::lock($this->phoneLock($clinic, $phone), 10)
-            ->block(5, function () use ($clinic, $patient, $name, $phone, $by): Patient {
-                // Moving a file onto a number somebody else is on is refused:
-                // a second person on a phone comes from a booking, where she
-                // is asked which of them she is.
-                $owner = $this->atPhone($clinic, $phone)->first(fn (Patient $other): bool => $other->id !== $patient->id);
+        return $this->withPhoneLock($clinic, $phone, function () use ($clinic, $patient, $name, $phone, $by): Patient {
+            // Moving a file onto a number somebody else is on is refused:
+            // a second person on a phone comes from a booking, where she
+            // is asked which of them she is. A file that keeps its own
+            // number keeps the people already sharing it.
+            $moving = $phone->e164 !== $patient->phone;
+            $owner = $moving
+                ? $this->atPhone($clinic, $phone)->first(fn (Patient $other): bool => $other->id !== $patient->id)
+                : null;
 
-                if ($owner !== null) {
-                    throw $this->phoneTaken($owner);
-                }
+            if ($owner !== null) {
+                throw $this->phoneTaken($owner);
+            }
 
-                try {
-                    DB::transaction(function () use ($clinic, $patient, $name, $phone, $by): void {
-                        $this->recordChange($patient, trim($name), $phone->e164, PatientDetailChangeSource::PATIENT_PAGE, $by);
-                        $patient->update([
-                            'name' => trim($name),
-                            'phone' => $phone->e164,
-                        ]);
+            try {
+                DB::transaction(function () use ($clinic, $patient, $name, $phone, $by, $moving): void {
+                    $this->recordChange($patient, trim($name), $phone->e164, PatientDetailChangeSource::PATIENT_PAGE, $by);
+                    $patient->update([
+                        'name' => trim($name),
+                        'phone' => $phone->e164,
+                    ]);
 
-                        // Anyone else on it now got there without the lock
-                        // (an import, a console fix): refuse and roll back.
-                        if ($this->atPhone($clinic, $phone)->contains(fn (Patient $other): bool => $other->id !== $patient->id)) {
-                            throw $this->phoneTaken(null);
-                        }
-                    });
-                } catch (ApiException $e) {
-                    $patient->refresh();
+                    // Anyone else on it now got there without the lock
+                    // (an import, a console fix): refuse and roll back.
+                    if ($moving && $this->atPhone($clinic, $phone)->contains(fn (Patient $other): bool => $other->id !== $patient->id)) {
+                        throw $this->phoneTaken(null);
+                    }
+                });
+            } catch (ApiException $e) {
+                $patient->refresh();
 
-                    throw $e;
-                }
+                throw $e;
+            }
 
-                return $patient;
-            });
+            return $patient;
+        });
     }
 
     private function phoneLock(Clinic $clinic, PhoneNumber $phone): string

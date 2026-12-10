@@ -6,12 +6,15 @@ use App\Enums\ApiErrorCode;
 use App\Enums\DayOfWeek;
 use App\Enums\WhatsAppOptOutSource;
 use App\Exceptions\ApiException;
+use App\Models\Booking;
+use App\Models\Clinic;
 use App\Models\Patient;
 use App\Models\Specialty;
 use App\Services\V1\Patients\PatientService;
 use App\Services\V1\Patients\WhatsAppConsentService;
 use App\Support\PhoneNumber;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\InteractsWithClinic;
 use Tests\TestCase;
@@ -62,6 +65,20 @@ class SharedPhoneTest extends TestCase
         $this->assertSame(self::E164, $child->phone);
         $this->assertNotSame($mother->person_key, $child->person_key);
         $this->assertCount(2, $this->service()->atPhone($this->clinic, $this->phone()));
+    }
+
+    /** One person keeps one key at every clinic, whoever of the family came first. */
+    public function test_keys_stay_the_same_across_clinics_whoever_came_first(): void
+    {
+        $there = Clinic::factory()->create();
+        $mother = $this->service()->findOrCreate($there, 'منى أحمد علي', PhoneNumber::parse(self::E164, $there->country_code));
+
+        // Here the child came first, then the mother.
+        $child = $this->service()->findOrCreate($this->clinic, 'يوسف محمد حسن', $this->phone());
+        $motherHere = $this->service()->findOrCreate($this->clinic, 'منى أحمد علي', $this->phone(), newPatient: true);
+
+        $this->assertSame($mother->person_key, $motherHere->person_key);
+        $this->assertNotSame($mother->person_key, $child->person_key);
     }
 
     public function test_without_the_new_flag_a_known_number_keeps_booking_its_patient(): void
@@ -222,6 +239,43 @@ class SharedPhoneTest extends TestCase
         $this->postJson(route('api.v1.bookings.store'), $this->bookingPayload(['patient_name' => 'يوسف محمد حسن']))
             ->assertCreated()
             ->assertJsonPath('data.patient.id', $child->id);
+    }
+
+    /** A mother sharing her number with her child can still have her name corrected. */
+    public function test_a_patient_on_a_shared_number_can_be_renamed_in_place(): void
+    {
+        $mother = $this->onPhone('منى احمد علي');
+        $this->onPhone('يوسف محمد حسن');
+
+        $this->service()->updateDetails($this->clinic, $mother, 'منى أحمد علي', '01012225521');
+
+        $this->assertSame('منى أحمد علي', $mother->fresh()->name);
+        $this->assertSame(self::E164, $mother->fresh()->phone);
+    }
+
+    /*
+     * A booking that adds a patient to a number keeps the number's lock until
+     * it commits, so a second booking cannot look before the first patient is
+     * visible and make them twice.
+     */
+    public function test_a_booking_holds_the_phone_lock_until_its_booking_is_written(): void
+    {
+        Sanctum::actingAs($this->owner);
+        $heldWhileWriting = null;
+
+        Booking::creating(function () use (&$heldWhileWriting): void {
+            $lock = Cache::lock('patients:phone:'.$this->clinic->id.':'.self::E164, 10);
+            $heldWhileWriting = ! $lock->get();
+
+            if (! $heldWhileWriting) {
+                $lock->release();
+            }
+        });
+
+        $this->postJson(route('api.v1.bookings.store'), $this->bookingPayload(['patient_name' => 'يوسف محمد حسن']))
+            ->assertCreated();
+
+        $this->assertTrue($heldWhileWriting);
     }
 
     public function test_a_profile_edit_still_refuses_a_number_someone_else_has(): void

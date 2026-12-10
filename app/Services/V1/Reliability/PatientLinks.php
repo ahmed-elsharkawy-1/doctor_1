@@ -171,6 +171,7 @@ final class PatientLinks
         $others = $clinic->patients()->whereIn('id', $shared->pluck('patient_id')->merge($ids)->unique()->values())->get()->keyBy('id');
         $decided = $this->decidedPairs($clinic, $others->keys());
         $risky = $this->risky($clinic, $others);
+        $groups = $this->groupsFor($clinic->id, $ids);
 
         $matches = [];
 
@@ -185,7 +186,8 @@ final class PatientLinks
                     && $other->id !== $patient->id
                     && $other->phone !== $patient->phone
                     && (isset($risky[$patient->id]) || isset($risky[$other->id]))
-                    && ! isset($decided[$this->pairKey($patient->id, $other->id)]))
+                    && ! isset($decided[$this->pairKey($patient->id, $other->id)])
+                    && ! in_array($other->id, $groups[$patient->id] ?? [], true))
                 ->sortBy('id')
                 ->values()
                 ->all();
@@ -253,6 +255,8 @@ final class PatientLinks
             ->groupBy('name_key');
 
         $decided = $this->decidedPairs($clinic, $sameName->flatten()->pluck('id'));
+        // Already linked through another file: the same person, nothing to ask.
+        $groups = $this->groupsFor($clinic->id, $patients->pluck('id'));
 
         $matches = [];
 
@@ -264,7 +268,8 @@ final class PatientLinks
             $found = $sameName->get($patient->name_key, collect())
                 ->filter(fn (Patient $other): bool => $other->id !== $patient->id
                     && $other->phone !== $patient->phone
-                    && ! isset($decided[$this->pairKey($patient->id, $other->id)]))
+                    && ! isset($decided[$this->pairKey($patient->id, $other->id)])
+                    && ! in_array($other->id, $groups[$patient->id] ?? [], true))
                 ->values()
                 ->all();
 

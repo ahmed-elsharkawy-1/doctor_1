@@ -13,6 +13,7 @@ use App\Services\V1\Patients\OnlineBookingService;
 use App\Services\V1\Queue\BookingStatusService;
 use App\Services\V1\Reliability\BookingOutcomes;
 use App\Services\V1\Reliability\Outcome;
+use App\Services\V1\Reliability\PatientLinks;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\Concerns\InteractsWithClinic;
@@ -317,6 +318,31 @@ class ReliabilityRulesTest extends TestCase
         $this->attended('2026-11-08 20:00');
 
         $this->assertSame(OnlineBookingBlockReason::MANUAL, $this->patient->fresh()->online_booking_block_reason);
+    }
+
+    /** The lift clears the ban the rules set, never a hand block on a linked file. */
+    public function test_the_lift_keeps_a_hand_block_on_a_linked_file(): void
+    {
+        $other = Patient::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'phone' => '+201012225599',
+        ]);
+        $this->service()->block($other);
+
+        $this->noShow('2026-10-20 20:00');
+        $this->noShow('2026-10-27 20:00');
+        $this->assertTrue($this->service()->isBlocked($this->patient->fresh()));
+        $this->assertSame(OnlineBookingBlockReason::POINTS, $this->patient->fresh()->online_booking_block_reason);
+
+        // The clinic later finds the two files are the same person.
+        app(PatientLinks::class)->link($this->patient, $other);
+
+        $this->attended('2026-11-03 20:00');
+        $this->attended('2026-11-08 20:00');
+
+        $this->assertNull($this->patient->fresh()->online_booking_blocked_at);
+        $this->assertSame(OnlineBookingBlockReason::MANUAL, $other->fresh()->online_booking_block_reason);
+        $this->assertTrue($this->service()->isBlocked($this->patient->fresh()));
     }
 
     public function test_the_secretary_can_pick_clinic_cancelled(): void

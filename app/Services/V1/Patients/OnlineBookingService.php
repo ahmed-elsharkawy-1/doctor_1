@@ -159,7 +159,7 @@ class OnlineBookingService
 
         if ($blocked !== null) {
             if ($blocked->online_booking_block_reason !== OnlineBookingBlockReason::MANUAL && $this->earnedLift($patient, $blocked)) {
-                $this->allow($patient);
+                $this->liftRulesBans($patient);
             }
 
             return false;
@@ -244,6 +244,29 @@ class OnlineBookingService
         }
 
         return $patient;
+    }
+
+    /**
+     * The rules lift the bans they set, on her file and every file linked to
+     * it, and leave a block the clinic set by hand where it is: only the
+     * clinic lifts its own decision.
+     */
+    private function liftRulesBans(Patient $patient): void
+    {
+        $now = $this->now($patient);
+
+        foreach ($this->linkedFiles($patient)->prepend($patient) as $file) {
+            if ($file->online_booking_blocked_at === null
+                || $file->online_booking_block_reason === OnlineBookingBlockReason::MANUAL) {
+                continue;
+            }
+
+            $file->forceFill([
+                'online_booking_blocked_at' => null,
+                'online_booking_block_reason' => null,
+                'online_booking_allowed_at' => $now,
+            ])->save();
+        }
     }
 
     public function banPoints(): int

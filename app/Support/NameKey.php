@@ -14,9 +14,14 @@ use App\Rules\FullName;
  *
  * Null for a name of fewer than three parts: «منى أحمد» matches too many
  * people to say anything (FullName::MIN_PARTS).
+ *
+ * Cut to the column's length (`patients.name_key`, 191): a name may run to
+ * 255 characters, and no two people differ only past the 191st.
  */
 final class NameKey
 {
+    public const MAX_LENGTH = 191;
+
     public static function for(?string $name): ?string
     {
         $name = self::normalise($name);
@@ -25,7 +30,11 @@ final class NameKey
             return null;
         }
 
-        return count(explode(' ', $name)) < FullName::MIN_PARTS ? null : $name;
+        if (count(explode(' ', $name)) < FullName::MIN_PARTS) {
+            return null;
+        }
+
+        return rtrim(mb_substr($name, 0, self::MAX_LENGTH));
     }
 
     /**

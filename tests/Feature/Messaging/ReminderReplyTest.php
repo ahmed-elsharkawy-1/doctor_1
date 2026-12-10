@@ -10,9 +10,12 @@ use App\Enums\PatientResponseSource;
 use App\Events\ReminderResponseReceived;
 use App\Jobs\SendWhatsAppMessage;
 use App\Models\Booking;
+use App\Models\Clinic;
 use App\Models\OutboundMessage;
+use App\Models\Patient;
 use App\Services\Messaging\MessageSender;
 use App\Services\V1\Messaging\WhatsAppMessagingService;
+use App\Support\PersonKey;
 use Database\Seeders\MessageTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -478,6 +481,33 @@ class ReminderReplyTest extends TestCase
         $this->reply($this->button('confirm_attendance', 'تأكيد الحضور', context: null))->assertOk();
 
         $this->assertSame(PatientResponse::CONFIRMED, $this->booking->fresh()->patient_response);
+    }
+
+    /** The same person booked at a second clinic is not "somebody else on the number". */
+    public function test_an_unquoted_reply_is_understood_when_the_other_reminder_is_hers_at_another_clinic(): void
+    {
+        $elsewhere = Booking::factory()
+            ->forClinic(Clinic::factory()->create())
+            ->at(Carbon::parse(self::DAY.' 18:00', 'Africa/Cairo'))
+            ->create();
+        $elsewhere->patient->update(['phone' => '+201012345678']);
+        Patient::query()->whereKey([$this->booking->patient_id, $elsewhere->patient_id])
+            ->update(['person_key' => PersonKey::for('+201012345678')]);
+
+        OutboundMessage::create([
+            'clinic_id' => $elsewhere->clinic_id,
+            'patient_id' => $elsewhere->patient_id,
+            'booking_id' => $elsewhere->id,
+            'template_key' => WhatsAppMessagingService::DAILY_REMINDER_KEY,
+            'type' => 'template',
+            'rendered_body' => 'reminder',
+            'status' => 'sent',
+            'provider_message_id' => 'wamid.ELSEWHERE',
+        ]);
+
+        $this->reply($this->button('confirm_attendance', 'تأكيد الحضور', context: null))->assertOk();
+
+        $this->assertSame(PatientResponse::CONFIRMED, $elsewhere->fresh()->patient_response);
     }
 
     public function test_an_unsigned_reply_changes_nothing(): void

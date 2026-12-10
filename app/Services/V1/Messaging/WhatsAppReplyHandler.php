@@ -250,14 +250,21 @@ class WhatsAppReplyHandler
     private function otherPatientsWaiting(OutboundMessage $reminder): bool
     {
         $phone = $reminder->patient?->phone;
+        $person = $reminder->patient?->person_key;
 
         if ($phone === null) {
             return false;
         }
 
+        // The same person at another clinic (one key at every clinic) is not
+        // somebody else: only a different person on the number makes a guess
+        // unsafe.
         return $this->reminderQuery()
             ->where('patient_id', '!=', $reminder->patient_id)
-            ->whereHas('patient', fn ($query) => $query->where('phone', $phone))
+            ->whereHas('patient', fn ($query) => $query->where('phone', $phone)
+                ->when($person !== null, fn ($query) => $query->where(
+                    fn ($query) => $query->whereNull('person_key')->orWhere('person_key', '!=', $person),
+                )))
             ->whereHas('booking', fn ($query) => $query->where('status', BookingStatus::BOOKED))
             ->exists();
     }

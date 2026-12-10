@@ -61,7 +61,7 @@ class BookingService
 
         $fromWaitingList = null;
 
-        $booking = $this->claimingTheDay($clinic, $this->clinicDate($clinic, $data->date), function () use (
+        $work = function () use (
             $clinic, $data, $visitType, $startAt, $doctor, $actor, $phone, $branch, &$fromWaitingList
         ) {
             // Asked again under the lock: the secretary may have closed the day
@@ -127,7 +127,16 @@ class BookingService
             $this->holds->consume($data->holdToken);
 
             return $booking;
-        });
+        };
+
+        $claim = fn () => $this->claimingTheDay($clinic, $this->clinicDate($clinic, $data->date), $work);
+
+        // A booking that may add a patient to a number holds that number's
+        // lock until it commits: otherwise a second booking could look for
+        // the patient before the first is committed and make them twice.
+        $booking = $data->patientId === null && $phone !== null
+            ? $this->patients->withPhoneLock($clinic, $phone, $claim)
+            : $claim();
 
         // Sent here so every caller behaves the same: a booking taken on the
         // mobile app reaches the patient exactly as one taken on the web does,
