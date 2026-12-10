@@ -1,0 +1,239 @@
+<?php
+
+namespace Tests\Feature\Otp;
+
+use App\Enums\ApiErrorCode;
+use App\Enums\DayOfWeek;
+use App\Enums\OtpChannel;
+use App\Exceptions\ApiException;
+use App\Livewire\Patient\BookVisit;
+use App\Services\Messaging\OtpSender;
+use App\Services\V1\Booking\PatientBookingService;
+use App\Services\V1\Patients\PhoneVerificationService;
+use Database\Seeders\MessageTemplateSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use Tests\Concerns\InteractsWithClinic;
+use Tests\Support\RecordingOtpSender;
+use Tests\TestCase;
+
+/**
+ * What the patient sees on the code screen, the resend through the other
+ * channel, and the rules that hold on both channels.
+ */
+class OtpResendChannelTest extends TestCase
+{
+    use InteractsWithClinic, RefreshDatabase;
+
+    private const DAY = '2026-09-03';
+
+    private const PHONE = '01012225521';
+
+    private const ENDPOINT = 'https://graph.facebook.com/v25.0/PHONE_ID/messages';
+
+    private RecordingOtpSender $sms;
+
+    /** @var list<string> codes sent by WhatsApp, in order */
+    private array $whatsapp = [];
+
+    /** Meta's refusal for the next WhatsApp sends, or null to accept them. */
+    private ?array $whatsappError = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Carbon::setTestNow(Carbon::parse(self::DAY.' 08:00:00', 'Africa/Cairo'));
+
+        $this->setUpClinic();
+        $this->seed(MessageTemplateSeeder::class);
+
+        $this->clinic->update([
+            'slug' => 'dr-sara',
+            'phone' => '01001234500',
+            'self_booking_enabled' => true,
+            'booking_window_days' => 7,
+            'patient_booking_window_days' => 3,
+        ]);
+
+        $schedule = $this->clinic->scheduleFor(DayOfWeek::fromDate(Carbon::parse(self::DAY)));
+        $schedule->update(['is_open' => true]);
+
+        if ($schedule->periods()->count() === 0) {
+            $schedule->periods()->create(['start_time' => '09:00', 'end_time' => '13:00']);
+        }
+
+        $this->sms = new RecordingOtpSender;
+        $this->app->instance(OtpSender::class, $this->sms);
+
+        config([
+            'clinic.self_booking.require_otp' => true,
+            'clinic.messaging.driver' => 'cloud_api',
+            'services.whatsapp.token' => 't',
+            'services.whatsapp.phone_number_id' => 'PHONE_ID',
+            'services.whatsapp.api_version' => 'v25.0',
+            'clinic.self_booking.otp.channels.active' => 'whatsapp',
+            'clinic.self_booking.otp.channels.sms_enabled' => true,
+            'clinic.self_booking.otp.channels.whatsapp_enabled' => true,
+            'clinic.self_booking.otp.channels.fallback' => true,
+        ]);
+
+        $this->whatsAppAccepts();
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
+    }
+
+    public function test_the_code_screen_names_the_channel_the_code_went_on(): void
+    {
+        $this->codeScreen()
+            ->assertSee(__('patient.otp.sent_on.whatsapp'))
+            ->assertSet('notice', __('patient.otp.sent'));
+
+        config(['clinic.self_booking.otp.channels.active' => 'sms']);
+
+        $this->codeScreen('01012225599')->assertSee(__('patient.otp.sent_on.sms'));
+    }
+
+    public function test_a_whatsapp_failure_is_explained_when_the_code_went_by_sms(): void
+    {
+        $this->whatsappError = ['message' => 'Undeliverable', 'code' => 131026];
+
+        $this->codeScreen()
+            ->assertSet('failed', false)
+            ->assertSet('notice', __('patient.otp.fell_back_to.sms'))
+            ->assertSee(__('patient.otp.sent_on.sms'));
+
+        $this->assertCount(1, $this->sms->sent);
+    }
+
+    public function test_the_other_channel_is_offered_with_the_fallback_on(): void
+    {
+        $page = $this->codeScreen()
+            ->assertSee(__('patient.otp.switch_to.sms'))
+            ->assertViewHas('switchChannel', OtpChannel::SMS)
+            ->assertViewHas('switchInSeconds', 60);
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(45));
+
+        $page->call('$refresh')->assertViewHas('switchInSeconds', 15);
+    }
+
+    public function test_no_other_channel_without_the_fallback(): void
+    {
+        config(['clinic.self_booking.otp.channels.fallback' => false]);
+
+        $this->codeScreen()
+            ->assertDontSee(__('patient.otp.switch_to.sms'))
+            ->assertViewHas('switchChannel', null);
+    }
+
+    public function test_the_switch_waits_for_the_cooldown_then_sends_a_new_code_by_sms(): void
+    {
+        $page = $this->codeScreen();
+        $whatsAppCode = end($this->whatsapp);
+
+        $page->call('resendCode', 'sms')
+            ->assertSet('failed', true)
+            ->assertSet('notice', __('patient.otp.cooldown', ['seconds' => 60]));
+        $this->assertSame([], $this->sms->sent);
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+
+        $page->call('resendCode', 'sms')
+            ->assertSet('failed', false)
+            ->assertSee(__('patient.otp.sent_on.sms'))
+            ->assertSee(__('patient.otp.switch_to.whatsapp'));
+
+        $this->assertCount(1, $this->sms->sent);
+
+        // The WhatsApp code is dead; only the SMS one verifies.
+        $this->assertVerifyRefused($whatsAppCode, ApiErrorCode::OTP_INVALID);
+
+        app(PhoneVerificationService::class)->verify($this->clinic, self::PHONE, $this->sms->lastCode());
+    }
+
+    public function test_a_switch_the_admin_does_not_allow_uses_the_normal_channel(): void
+    {
+        config(['clinic.self_booking.otp.channels.fallback' => false]);
+        $this->codeScreen();
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+
+        app(PatientBookingService::class)->resendCode($this->clinic, self::PHONE, null, OtpChannel::SMS);
+
+        $this->assertSame([], $this->sms->sent);
+        $this->assertCount(2, $this->whatsapp);
+    }
+
+    public function test_a_code_is_good_for_ten_minutes_on_either_channel(): void
+    {
+        foreach (['whatsapp' => '01012225521', 'sms' => '01012225522'] as $channel => $phone) {
+            config(['clinic.self_booking.otp.channels.active' => $channel]);
+            $start = Carbon::parse(self::DAY.' 08:00:00', 'Africa/Cairo');
+            Carbon::setTestNow($start);
+
+            $verification = app(PhoneVerificationService::class)->request($this->clinic, $phone);
+            $code = $channel === 'sms' ? $this->sms->lastCode() : end($this->whatsapp);
+
+            $this->assertTrue($verification->expires_at->equalTo($start->copy()->addMinutes(10)), $channel);
+
+            Carbon::setTestNow($start->copy()->addMinutes(10));
+            $this->assertVerifyRefused($code, ApiErrorCode::OTP_EXPIRED, $phone);
+        }
+    }
+
+    public function test_five_wrong_guesses_burn_a_whatsapp_code(): void
+    {
+        app(PhoneVerificationService::class)->request($this->clinic, self::PHONE);
+        $code = end($this->whatsapp);
+        $wrong = $code === '0000' ? '1111' : '0000';
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->assertVerifyRefused($wrong, ApiErrorCode::OTP_INVALID);
+        }
+
+        $this->assertVerifyRefused($code, ApiErrorCode::OTP_TOO_MANY_ATTEMPTS);
+    }
+
+    private function codeScreen(string $phone = self::PHONE): Testable
+    {
+        return Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
+            ->call('start')
+            ->set('name', 'فاطمة عبد الرحمن')
+            ->set('phone', $phone)
+            ->call('sendCode')
+            ->assertSet('step', 3);
+    }
+
+    private function whatsAppAccepts(): void
+    {
+        Http::fake([self::ENDPOINT => function (Request $request) {
+            if ($this->whatsappError !== null) {
+                return Http::response(['error' => $this->whatsappError], 400);
+            }
+
+            $this->whatsapp[] = $request['template']['components'][0]['parameters'][0]['text'];
+
+            return Http::response(['messages' => [['id' => 'wamid.'.count($this->whatsapp)]]]);
+        }]);
+    }
+
+    private function assertVerifyRefused(string $code, ApiErrorCode $expected, string $phone = self::PHONE): void
+    {
+        try {
+            app(PhoneVerificationService::class)->verify($this->clinic, $phone, $code);
+            $this->fail('The code should have been refused.');
+        } catch (ApiException $e) {
+            $this->assertSame($expected, $e->errorCode);
+        }
+    }
+}

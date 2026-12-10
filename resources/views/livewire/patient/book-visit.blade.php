@@ -239,7 +239,12 @@
                 @if ($stage === 'code')
                     <div>
                         <h1 class="h1">{{ __('booking.self_booking.code_title') }}</h1>
-                        <p class="hint" style="margin: 6px 0 0">{{ __('booking.self_booking.code_lead', ['length' => $codeLength, 'channel' => $otpChannel]) }}</p>
+                        <p class="hint" style="margin: 6px 0 0">{{ __('booking.self_booking.code_lead', ['length' => $codeLength, 'channel' => $codeChannel ?? $otpChannel]) }}</p>
+                        {{-- Where this code actually went: the channel the
+                             admin set, the alarm's WhatsApp, or the fallback. --}}
+                        @if ($codeSentOn)
+                            <p class="hint" style="margin: 4px 0 0; font-weight: 700" data-code-sent-on>{{ $codeSentOn }}</p>
+                        @endif
                     </div>
 
                     <div class="field">
@@ -278,6 +283,25 @@
                             {{ __('booking.self_booking.resend') }}
                         </button>
                         <div class="hint">{{ __('booking.self_booking.resend_after', ['seconds' => $resendSeconds]) }}</div>
+
+                        {{-- The other channel, when the admin allows the
+                             fallback. Shown once the resend cooldown is over:
+                             before that the server would refuse it anyway. --}}
+                        @if ($switchChannel)
+                            <div x-data="{ left: {{ $switchInSeconds }} }"
+                                 x-init="if (left > 0) { const t = setInterval(() => { if (--left <= 0) clearInterval(t) }, 1000) }"
+                                 style="margin-top: 8px">
+                                <div x-show="left <= 0" @if ($switchInSeconds > 0) style="display: none" @endif>
+                                <button type="button"
+                                        wire:click="resendCode('{{ $switchChannel->value }}')"
+                                        wire:loading.attr="disabled" wire:target="resendCode"
+                                        data-switch-channel="{{ $switchChannel->value }}"
+                                        style="border: 0; background: none; padding: 4px; font-size: 13px; font-weight: 700; color: var(--primary); cursor: pointer">
+                                    {{ __('patient.otp.switch_to.'.$switchChannel->value) }}
+                                </button>
+                                </div>
+                            </div>
+                        @endif
                     </div>
 
                     <div class="note note-plain">

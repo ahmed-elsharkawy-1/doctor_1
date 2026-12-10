@@ -2,6 +2,7 @@
 
 namespace App\Services\Messaging;
 
+use App\Exceptions\WhatsAppApiException;
 use App\Models\MessageTemplate;
 use App\Models\OutboundMessage;
 use Illuminate\Support\Facades\Http;
@@ -122,7 +123,13 @@ class CloudApiMessageSender implements MessageSender
             $error = $response->json('error.message')
                 ?? 'WhatsApp Cloud API returned HTTP '.$response->status().'.';
 
-            throw new RuntimeException($error);
+            $code = $response->json('error.code');
+
+            throw new WhatsAppApiException(
+                $error,
+                is_numeric($code) ? (int) $code : null,
+                $response->status(),
+            );
         }
 
         return $response->json('messages.0.id');

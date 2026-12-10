@@ -2,6 +2,7 @@
 
 namespace App\Services\Messaging;
 
+use App\Enums\OtpChannel;
 use App\Mail\OtpAlarmMail;
 use App\Models\Clinic;
 use App\Models\MessageTemplate;
@@ -52,10 +53,20 @@ class OtpAlarmMonitor
             return null;
         }
 
-        return $this->detect();
+        // Each channel on its own: WhatsApp codes being typed say nothing
+        // about whether SMS codes arrive.
+        foreach (OtpChannel::cases() as $channel) {
+            $alarm = $this->detect($channel);
+
+            if ($alarm !== null) {
+                return $alarm;
+            }
+        }
+
+        return null;
     }
 
-    private function detect(): ?OtpAlarm
+    private function detect(OtpChannel $channel): ?OtpAlarm
     {
         $now = Carbon::now();
         $from = $now->copy()->subMinutes((int) config('clinic.otp_alarm.window_minutes'));
@@ -63,11 +74,12 @@ class OtpAlarmMonitor
 
         // A code typed at any point in the window means codes are getting
         // through, whenever it was sent.
-        if (PhoneVerification::query()->where('verified_at', '>=', $from)->exists()) {
+        if (PhoneVerification::query()->where('channel', $channel)->where('verified_at', '>=', $from)->exists()) {
             return null;
         }
 
         $codes = PhoneVerification::query()
+            ->where('channel', $channel)
             ->where('created_at', '>=', $from)
             ->where('created_at', '<=', $until)
             ->whereNull('verified_at')
@@ -84,6 +96,7 @@ class OtpAlarmMonitor
         $names = Clinic::query()->whereIn('id', $codes->pluck('clinic_id')->unique())->pluck('name', 'id');
 
         $alarm = OtpAlarm::create([
+            'channel' => $channel,
             'started_at' => $codes->first()->created_at,
             'codes' => $codes->count(),
             'phones' => $phones,
@@ -93,12 +106,13 @@ class OtpAlarmMonitor
                     ->map(fn (int $count, int $id): array => ['name' => $names[$id] ?? '#'.$id, 'codes' => $count])
                     ->values()
                     ->all(),
-                'last_typed_at' => PhoneVerification::query()->max('verified_at'),
+                'last_typed_at' => PhoneVerification::query()->where('channel', $channel)->max('verified_at'),
             ],
         ]);
 
         Log::critical('Verification codes are not reaching patients.', [
             'alarm' => $alarm->id,
+            'channel' => $channel->value,
             'since' => $alarm->started_at->toDateTimeString(),
             'codes' => $alarm->codes,
             'phones' => $alarm->phones,
@@ -110,10 +124,16 @@ class OtpAlarmMonitor
         return $alarm;
     }
 
-    /** An open alarm closes on the first code typed after it started. */
+    /**
+     * An open alarm closes on the first code of its channel typed after it
+     * started. While SMS is down and WhatsApp is on, every code goes by
+     * WhatsApp and none of them closes it: the admin does, with "SMS works
+     * again" on the settings page (close()).
+     */
     private function follow(OtpAlarm $alarm): ?OtpAlarm
     {
         $typed = PhoneVerification::query()
+            ->where('channel', $alarm->channel ?? OtpChannel::SMS)
             ->where('verified_at', '>', $alarm->started_at)
             ->min('verified_at');
 
@@ -124,7 +144,18 @@ class OtpAlarmMonitor
             return $alarm;
         }
 
-        $alarm->update(['ended_at' => Carbon::parse($typed)]);
+        $this->close($alarm, Carbon::parse($typed));
+
+        return null;
+    }
+
+    /**
+     * Ends the alarm and tells whoever heard it started. Also the admin's
+     * "SMS works again" button, which closes it now.
+     */
+    public function close(OtpAlarm $alarm, ?Carbon $at = null): void
+    {
+        $alarm->update(['ended_at' => $at ?? Carbon::now()]);
 
         Log::info('Verification codes are reaching patients again.', ['alarm' => $alarm->id]);
 
@@ -135,8 +166,6 @@ class OtpAlarmMonitor
         if ($emailed || $whatsapped) {
             $alarm->update(['recovery_sent_at' => Carbon::now()]);
         }
-
-        return null;
     }
 
     private function notify(OtpAlarm $alarm): void

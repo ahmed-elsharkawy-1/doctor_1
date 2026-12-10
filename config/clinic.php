@@ -668,6 +668,33 @@ return [
             // Wrong guesses before the code is burned. The phone may ask for
             // another, subject to the hourly cap.
             'max_attempts' => 5,
+
+            /*
+            | Which channel carries the code: SMS (through `driver` above) or a
+            | WhatsApp authentication template. These are only the defaults for
+            | a fresh install. The super admin changes all four on the system
+            | settings page, and the saved values win (OtpChannelResolver).
+            |
+            | Out of the box: SMS only, so nothing changes until WhatsApp is
+            | turned on.
+            */
+            'channels' => [
+                'active' => env('OTP_DEFAULT_CHANNEL', 'sms'),
+                'sms_enabled' => true,
+                'whatsapp_enabled' => env('OTP_DEFAULT_CHANNEL', 'sms') === 'whatsapp',
+                // Try the other channel when sending fails. Only works with
+                // both channels on.
+                'fallback' => false,
+            ],
+
+            /*
+            | The approved WhatsApp authentication template. It takes the code
+            | twice: in the body and in its copy-code URL button. Without the
+            | button Meta refuses it with 131008. Its fixed text says the code
+            | is valid for 10 minutes, which is why `ttl_minutes` is 10.
+            */
+            'whatsapp_template' => env('OTP_WHATSAPP_TEMPLATE', 'activation_verification'),
+            'whatsapp_language' => env('OTP_WHATSAPP_LANGUAGE', 'ar'),
         ],
     ],
 

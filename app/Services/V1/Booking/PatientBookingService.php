@@ -8,14 +8,17 @@ use App\Enums\BookingConfirmVersion;
 use App\Enums\BookingSource;
 use App\Enums\DayOfWeek;
 use App\Enums\OnlineBookingBlockReason;
+use App\Enums\OtpChannel;
 use App\Exceptions\ApiException;
 use App\Exceptions\BookingConfirmVersionChanged;
 use App\Models\Booking;
 use App\Models\Branch;
 use App\Models\Clinic;
 use App\Models\Patient;
+use App\Models\PhoneVerification;
 use App\Models\VisitType;
 use App\Models\WaitingListEntry;
+use App\Services\Messaging\Otp\OtpChannelResolver;
 use App\Services\Settings\SystemSettings;
 use App\Services\V1\Messaging\DailyReminderSchedule;
 use App\Services\V1\Patients\OnlineBookingService;
@@ -60,6 +63,7 @@ class PatientBookingService
         private readonly SystemSettings $settings,
         private readonly OnlineClosedDayService $onlineClosedDays,
         private readonly DailyReminderSchedule $dailyReminder,
+        private readonly OtpChannelResolver $otpChannels,
     ) {}
 
     /*
@@ -428,12 +432,44 @@ class PatientBookingService
         return $this->verification->requestOrReuse($clinic, $phone, $ip)->wasRecentlyCreated;
     }
 
-    /** Always a new code: the way out of a message that never arrived. */
-    public function resendCode(Clinic $clinic, string $phone, ?string $ip = null): void
+    /**
+     * Always a new code: the way out of a message that never arrived.
+     *
+     * `$via` is the "send it by SMS / on WhatsApp instead" link. Honoured only
+     * when the admin allows the fallback to that channel from the one the
+     * current code went on; otherwise the normal channel is used. The new code
+     * retires the old one either way: only the newest is checked.
+     */
+    public function resendCode(Clinic $clinic, string $phone, ?string $ip = null, ?OtpChannel $via = null): void
     {
         $this->assertOpen($clinic);
 
-        $this->verification->request($clinic, $phone, $ip);
+        if ($via !== null && $via !== $this->otherOtpChannel($clinic, $phone)) {
+            $via = null;
+        }
+
+        $this->verification->request($clinic, $phone, $ip, $via);
+    }
+
+    /** The newest code sent to this number, for the code screen. */
+    public function currentCode(Clinic $clinic, string $phone): ?PhoneVerification
+    {
+        try {
+            return $this->verification->current($clinic, $phone);
+        } catch (ApiException) {
+            return null;
+        }
+    }
+
+    /**
+     * The channel the patient may switch to for a new code, or null: the
+     * fallback must be on, with both channels enabled.
+     */
+    public function otherOtpChannel(Clinic $clinic, string $phone): ?OtpChannel
+    {
+        $current = $this->currentCode($clinic, $phone)?->channel ?? $this->otpChannels->channel();
+
+        return $this->otpChannels->fallbackFor($current);
     }
 
     /**
@@ -451,9 +487,12 @@ class PatientBookingService
         // SMS driver while testing and must not claim a channel of its own.
         // Defaulting the other way round was wrong: switching to the log
         // driver made the page promise WhatsApp again.
+        //
+        // Otherwise the channel the admin set on the system settings page, or
+        // WhatsApp while the alarm says SMS is down.
         return match (config('clinic.self_booking.otp.driver')) {
             'whatsapp', 'cloud_api' => __('booking.self_booking.channel_whatsapp'),
-            default => __('booking.self_booking.channel_sms'),
+            default => $this->otpChannels->channel()->label(),
         };
     }
 

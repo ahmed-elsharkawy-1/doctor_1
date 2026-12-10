@@ -3,10 +3,13 @@
 namespace App\Services\V1\Patients;
 
 use App\Enums\ApiErrorCode;
+use App\Enums\OtpChannel;
 use App\Exceptions\ApiException;
 use App\Models\Clinic;
+use App\Models\OtpSendAttempt;
 use App\Models\PhoneVerification;
-use App\Services\Messaging\OtpSender;
+use App\Services\Messaging\Otp\OtpChannelResolver;
+use App\Services\Messaging\Otp\OtpDispatcher;
 use App\Support\PhoneNumber;
 use Exception;
 use Illuminate\Support\Carbon;
@@ -33,7 +36,10 @@ class PhoneVerificationService
     /** Less than this left on a code, and a new one is sent instead of reusing it. */
     private const REUSE_MIN_SECONDS_LEFT = 60;
 
-    public function __construct(private readonly OtpSender $sender) {}
+    public function __construct(
+        private readonly OtpDispatcher $dispatcher,
+        private readonly OtpChannelResolver $channels,
+    ) {}
 
     /**
      * Issues a code and sends it.
@@ -41,8 +47,10 @@ class PhoneVerificationService
      * @param  string  $phone  as typed; normalised here against the clinic's
      *                         own country so the caps count one number once
      * @param  string|null  $ip  the requester, for the per-address cap
+     * @param  OtpChannel|null  $channel  the channel the patient asked for
+     *                                    instead; null for the one the admin set
      */
-    public function request(Clinic $clinic, string $phone, ?string $ip = null): PhoneVerification
+    public function request(Clinic $clinic, string $phone, ?string $ip = null, ?OtpChannel $channel = null): PhoneVerification
     {
         $number = $this->parse($clinic, $phone);
 
@@ -51,11 +59,13 @@ class PhoneVerificationService
         $this->guardIpCap($ip);
 
         $code = $this->newCode();
+        $channel ??= $this->channels->channel();
 
         $verification = PhoneVerification::create([
             'clinic_id' => $clinic->id,
             'phone' => $number->e164,
             'code_hash' => Hash::make($code),
+            'channel' => $channel,
             'expires_at' => Carbon::now()->addMinutes(
                 (int) config('clinic.self_booking.otp.ttl_minutes'),
             ),
@@ -67,7 +77,12 @@ class PhoneVerificationService
         try {
             // A fresh reference per code, so a repeat of the same four digits
             // is still a new message to the provider, not a replay.
-            $this->sender->send($clinic, $number->e164, $code, (string) Str::ulid());
+            //
+            // The channel does not matter from here on: the dispatcher picks
+            // the sender and falls back if the admin allowed it.
+            $delivery = $this->dispatcher->send(
+                $clinic, $number->e164, $code, (string) Str::ulid(), $channel, $verification,
+            );
         } catch (Exception $e) {
             // Drivers fail with plain exceptions — out of credit, a timeout,
             // a missing key — and nothing above here catches those, so the
@@ -86,7 +101,11 @@ class PhoneVerificationService
             );
         }
 
-        $verification->update(['sent_at' => Carbon::now()]);
+        $verification->update([
+            'sent_at' => Carbon::now(),
+            'channel' => $delivery->channel,
+            'fell_back' => $delivery->fellBack,
+        ]);
 
         return $verification;
     }
@@ -118,6 +137,18 @@ class PhoneVerificationService
         }
 
         return $this->request($clinic, $phone, $ip);
+    }
+
+    /**
+     * The newest code issued to this number, if any: the only one that can
+     * be checked. The code screen reads its channel from it.
+     */
+    public function current(Clinic $clinic, string $phone): ?PhoneVerification
+    {
+        return PhoneVerification::query()
+            ->forPhone($clinic->id, $this->parse($clinic, $phone)->e164)
+            ->latest('id')
+            ->first();
     }
 
     /**
@@ -199,6 +230,10 @@ class PhoneVerificationService
      */
     public function purgeStale(): int
     {
+        // The send log keeps a phone too, but only as long as the admin
+        // page's 7-day numbers need it.
+        OtpSendAttempt::where('created_at', '<', Carbon::now()->subDays(8))->delete();
+
         return PhoneVerification::where('created_at', '<', Carbon::now()->subDay())->delete();
     }
 

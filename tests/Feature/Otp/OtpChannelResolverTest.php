@@ -1,0 +1,188 @@
+<?php
+
+namespace Tests\Feature\Otp;
+
+use App\Enums\OtpChannel;
+use App\Models\Clinic;
+use App\Models\OtpAlarm;
+use App\Models\PhoneVerification;
+use App\Services\Messaging\MessageSender;
+use App\Services\Messaging\Otp\OtpChannelResolver;
+use App\Services\Messaging\OtpAlarmMonitor;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Mail;
+use Tests\Support\RecordingMessageSender;
+use Tests\TestCase;
+
+/**
+ * Which channel the next code goes on: the admin's pick, the switches, the
+ * fallback, and WhatsApp while the alarm says SMS is down.
+ */
+class OtpChannelResolverTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Carbon::setTestNow(Carbon::parse('2026-12-10 10:00:00'));
+        Mail::fake();
+        $this->app->instance(MessageSender::class, new RecordingMessageSender);
+
+        $this->channels(active: 'sms', sms: true, whatsapp: false, fallback: false);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
+    }
+
+    public function test_out_of_the_box_it_is_sms_only(): void
+    {
+        // The file's own defaults, as a fresh install reads them.
+        $defaults = (require base_path('config/clinic.php'))['self_booking']['otp'];
+
+        $this->assertSame([
+            'active' => 'sms',
+            'sms_enabled' => true,
+            'whatsapp_enabled' => false,
+            'fallback' => false,
+        ], $defaults['channels']);
+        $this->assertSame('activation_verification', $defaults['whatsapp_template']);
+        $this->assertSame(10, $defaults['ttl_minutes']);
+
+        $resolver = $this->resolver();
+        $this->assertSame(OtpChannel::SMS, $resolver->channel());
+        $this->assertFalse($resolver->enabled(OtpChannel::WHATSAPP));
+        $this->assertNull($resolver->fallbackFor(OtpChannel::SMS));
+    }
+
+    public function test_the_active_channel_is_used(): void
+    {
+        $this->channels(active: 'whatsapp', sms: true, whatsapp: true, fallback: false);
+
+        $this->assertSame(OtpChannel::WHATSAPP, $this->resolver()->channel());
+    }
+
+    public function test_an_active_channel_that_is_off_gives_way_to_the_other(): void
+    {
+        $this->channels(active: 'whatsapp', sms: true, whatsapp: false, fallback: false);
+
+        $this->assertSame(OtpChannel::SMS, $this->resolver()->channel());
+    }
+
+    public function test_the_fallback_needs_the_switch_and_both_channels(): void
+    {
+        $this->channels(active: 'sms', sms: true, whatsapp: true, fallback: false);
+        $this->assertNull($this->resolver()->fallbackFor(OtpChannel::SMS));
+
+        $this->channels(active: 'sms', sms: true, whatsapp: true, fallback: true);
+        $this->assertSame(OtpChannel::WHATSAPP, $this->resolver()->fallbackFor(OtpChannel::SMS));
+        $this->assertSame(OtpChannel::SMS, $this->resolver()->fallbackFor(OtpChannel::WHATSAPP));
+
+        $this->channels(active: 'sms', sms: true, whatsapp: false, fallback: true);
+        $this->assertNull($this->resolver()->fallbackFor(OtpChannel::SMS));
+    }
+
+    public function test_an_open_sms_alarm_sends_codes_by_whatsapp_when_it_is_on(): void
+    {
+        $this->channels(active: 'sms', sms: true, whatsapp: true, fallback: false);
+        $this->openAlarm(OtpChannel::SMS);
+
+        $this->assertTrue($this->resolver()->smsAlarmOverride());
+        $this->assertSame(OtpChannel::WHATSAPP, $this->resolver()->channel());
+    }
+
+    public function test_the_alarm_changes_nothing_with_whatsapp_off(): void
+    {
+        $this->openAlarm(OtpChannel::SMS);
+
+        $this->assertFalse($this->resolver()->smsAlarmOverride());
+        $this->assertSame(OtpChannel::SMS, $this->resolver()->channel());
+    }
+
+    public function test_a_whatsapp_alarm_is_not_an_sms_override(): void
+    {
+        $this->channels(active: 'whatsapp', sms: true, whatsapp: true, fallback: false);
+        $this->openAlarm(OtpChannel::WHATSAPP);
+
+        $this->assertFalse($this->resolver()->smsAlarmOverride());
+    }
+
+    public function test_whatsapp_codes_being_typed_do_not_close_an_sms_alarm(): void
+    {
+        $clinic = Clinic::factory()->create();
+        $alarm = $this->openAlarm(OtpChannel::SMS);
+
+        PhoneVerification::factory()->forPhone($clinic, '+201000000099')->create([
+            'channel' => OtpChannel::WHATSAPP,
+            'verified_at' => Carbon::now(),
+        ]);
+
+        $this->assertNotNull(app(OtpAlarmMonitor::class)->check());
+        $this->assertNull($alarm->fresh()->ended_at);
+
+        // "SMS works again" on the settings page.
+        app(OtpAlarmMonitor::class)->close($alarm);
+        $this->assertNotNull($alarm->fresh()->ended_at);
+    }
+
+    public function test_the_alarm_counts_each_channel_on_its_own(): void
+    {
+        config([
+            'clinic.otp_alarm.enabled' => true,
+            'clinic.otp_alarm.min_codes' => 5,
+            'clinic.otp_alarm.min_phones' => 3,
+            'clinic.otp_alarm.window_minutes' => 60,
+            'clinic.otp_alarm.grace_minutes' => 5,
+        ]);
+        $clinic = Clinic::factory()->create();
+
+        // WhatsApp codes are typed; SMS ones are not.
+        PhoneVerification::factory()->forPhone($clinic, '+201000000090')->create([
+            'channel' => OtpChannel::WHATSAPP, 'verified_at' => Carbon::now()->subMinutes(10),
+        ]);
+
+        foreach ([10, 15, 20, 25, 30] as $i => $ago) {
+            $at = Carbon::now()->subMinutes($ago);
+            PhoneVerification::factory()->forPhone($clinic, '+20100000000'.$i)->create([
+                'channel' => OtpChannel::SMS, 'created_at' => $at, 'sent_at' => $at,
+            ]);
+        }
+
+        $alarm = app(OtpAlarmMonitor::class)->check();
+
+        $this->assertNotNull($alarm);
+        $this->assertSame(OtpChannel::SMS, $alarm->channel);
+    }
+
+    private function openAlarm(OtpChannel $channel): OtpAlarm
+    {
+        return OtpAlarm::create([
+            'channel' => $channel,
+            'started_at' => Carbon::now()->subHour(),
+            'codes' => 5,
+            'phones' => 3,
+            'refused' => 0,
+        ]);
+    }
+
+    private function channels(string $active, bool $sms, bool $whatsapp, bool $fallback): void
+    {
+        config([
+            'clinic.self_booking.otp.channels.active' => $active,
+            'clinic.self_booking.otp.channels.sms_enabled' => $sms,
+            'clinic.self_booking.otp.channels.whatsapp_enabled' => $whatsapp,
+            'clinic.self_booking.otp.channels.fallback' => $fallback,
+        ]);
+    }
+
+    private function resolver(): OtpChannelResolver
+    {
+        return app(OtpChannelResolver::class);
+    }
+}

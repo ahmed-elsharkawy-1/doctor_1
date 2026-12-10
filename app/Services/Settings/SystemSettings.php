@@ -3,6 +3,7 @@
 namespace App\Services\Settings;
 
 use App\Models\SystemSetting;
+use App\Models\SystemSettingChange;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
@@ -34,6 +35,10 @@ class SystemSettings
         'self_booking.otp.resend_cooldown' => 'int',
         'self_booking.otp.max_per_phone_hour' => 'int',
         'self_booking.otp.max_per_ip_hour' => 'int',
+        'self_booking.otp.channels.active' => 'string',
+        'self_booking.otp.channels.sms_enabled' => 'bool',
+        'self_booking.otp.channels.whatsapp_enabled' => 'bool',
+        'self_booking.otp.channels.fallback' => 'bool',
         'self_booking.show_price' => 'bool',
         'self_booking.reliability.ban_points' => 'int',
         'self_booking.reliability.ban_window_days' => 'int',
@@ -83,11 +88,22 @@ class SystemSettings
     {
         $this->assertKnown($key);
 
+        $old = $this->value($key);
+
         SystemSetting::updateOrCreate(['key' => $key], [
             // A cleared field is stored as "" (the column holds JSON, never
             // NULL) and read back as no value.
             'value' => $this->cast($key, $value) ?? '',
             'updated_by' => $by?->id,
+        ]);
+
+        // Every change on record: who, when, from what, to what. `old` is what
+        // the app was using, .env's value included.
+        SystemSettingChange::create([
+            'key' => $key,
+            'old_value' => $old,
+            'new_value' => $this->cast($key, $value),
+            'user_id' => $by?->id,
         ]);
 
         Cache::forget(self::CACHE_KEY);

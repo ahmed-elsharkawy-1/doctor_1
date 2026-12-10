@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\OtpChannel;
 use Database\Factories\PhoneVerificationFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -21,6 +22,8 @@ class PhoneVerification extends Model
         'clinic_id',
         'phone',
         'code_hash',
+        'channel',
+        'fell_back',
         'expires_at',
         'sent_at',
         'attempts',
@@ -43,6 +46,8 @@ class PhoneVerification extends Model
             'sent_at' => 'datetime',
             'verified_at' => 'datetime',
             'attempts' => 'integer',
+            'channel' => OtpChannel::class,
+            'fell_back' => 'boolean',
         ];
     }
 

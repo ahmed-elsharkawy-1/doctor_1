@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\OtpChannel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 class OtpAlarm extends Model
 {
     protected $fillable = [
+        'channel',
         'started_at',
         'ended_at',
         'codes',
@@ -26,6 +28,7 @@ class OtpAlarm extends Model
     protected function casts(): array
     {
         return [
+            'channel' => OtpChannel::class,
             'started_at' => 'datetime',
             'ended_at' => 'datetime',
             'codes' => 'integer',

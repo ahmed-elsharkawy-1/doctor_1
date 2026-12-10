@@ -2,6 +2,7 @@
 
 namespace App\Services\Messaging;
 
+use App\Models\OtpSendAttempt;
 use App\Models\OutboundMessage;
 use Illuminate\Support\Carbon;
 
@@ -44,8 +45,11 @@ class DeliveryReceipts
         $message = OutboundMessage::where('provider_message_id', $wamid)->first();
 
         // A receipt for something we never sent, or sent before this table
-        // existed. Nothing to record, and nothing wrong.
+        // existed. Nothing to record, and nothing wrong. Or a verification
+        // code, which lives in its own log.
         if ($message === null) {
+            $this->recordOtp($wamid, $state, $status);
+
             return null;
         }
 
@@ -56,6 +60,32 @@ class DeliveryReceipts
         $message->update($this->attributes($state, $status, $message));
 
         return $message->refresh();
+    }
+
+    /**
+     * A verification code's later fate. Meta usually reports 131026
+     * ("undeliverable") here rather than when the code was sent, so this is
+     * where those failures reach the OTP log and the admin's numbers.
+     *
+     * @param  array<string, mixed>  $status
+     */
+    private function recordOtp(string $wamid, string $state, array $status): void
+    {
+        $attempt = OtpSendAttempt::where('provider_message_id', $wamid)->first();
+
+        if ($attempt === null || self::RANK[$state] <= (self::RANK[$attempt->status] ?? 0)) {
+            return;
+        }
+
+        $error = $status['errors'][0] ?? [];
+
+        $attempt->update($state === 'failed'
+            ? [
+                'status' => OtpSendAttempt::FAILED,
+                'error_code' => isset($error['code']) ? (string) $error['code'] : null,
+                'error' => mb_substr($this->reason($status), 0, 500),
+            ]
+            : ['status' => $state]);
     }
 
     /**

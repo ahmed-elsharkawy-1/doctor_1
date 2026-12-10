@@ -2,22 +2,35 @@
 
 namespace App\Filament\Admin\Pages;
 
+use App\Enums\OtpChannel;
+use App\Models\OtpAlarm;
+use App\Models\OtpSendAttempt;
 use App\Models\User;
+use App\Services\Messaging\Otp\OtpChannelResolver;
+use App\Services\Messaging\Otp\OtpDispatcher;
+use App\Services\Messaging\Otp\OtpSendReport;
 use App\Services\Messaging\OtpAlarmMonitor;
 use App\Services\Settings\SystemSettings;
 use App\Support\PhoneNumber;
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use UnitEnum;
 
@@ -106,6 +119,8 @@ class SystemSettingsPage extends Page
                     ])
                     ->columns(2),
 
+                $this->otpChannelsSection(),
+
                 Section::make(__('filament.system_settings.section.otp_alarm'))
                     ->description(__('filament.system_settings.section.otp_alarm_hint'))
                     ->schema([
@@ -186,7 +201,7 @@ class SystemSettingsPage extends Page
 
     public function save(): void
     {
-        $state = $this->form->getState();
+        $state = $this->guardOtpChannels($this->form->getState());
 
         /** @var User|null $user */
         $user = Auth::user();
@@ -206,6 +221,177 @@ class SystemSettingsPage extends Page
         $this->form->fill($settings->formState());
 
         Notification::make()->success()->title(__('filament.system_settings.saved'))->send();
+    }
+
+    /**
+     * The "OTP / Activation code" section: which channels may carry a code,
+     * the one patients see, the fallback, a test send, and how the last week
+     * went.
+     */
+    private function otpChannelsSection(): Section
+    {
+        $sms = OtpChannelResolver::SMS_ENABLED;
+        $whatsapp = OtpChannelResolver::WHATSAPP_ENABLED;
+        $both = fn (Get $get): bool => (bool) $get($sms) && (bool) $get($whatsapp);
+
+        return Section::make(__('filament.system_settings.section.otp_channels'))
+            ->key('otp_channels')
+            ->description(__('filament.system_settings.section.otp_channels_hint'))
+            ->afterHeader([
+                Action::make('sendTestOtp')
+                    ->label(__('filament.system_settings.otp_test.button'))
+                    ->icon(Heroicon::OutlinedPaperAirplane)
+                    ->modalHeading(__('filament.system_settings.otp_test.heading'))
+                    ->modalSubmitActionLabel(__('filament.system_settings.otp_test.send'))
+                    ->schema([
+                        TextInput::make('phone')
+                            ->label(__('filament.system_settings.otp_test.phone'))
+                            ->tel()
+                            ->required()
+                            ->rule(fn () => function (string $attribute, mixed $value, Closure $fail): void {
+                                if (PhoneNumber::tryParse((string) $value) === null) {
+                                    $fail(__('filament.system_settings.bad_phone', ['phone' => $value]));
+                                }
+                            }),
+                        Radio::make('channel')
+                            ->label(__('filament.system_settings.otp_test.channel'))
+                            ->options($this->channelOptions())
+                            ->default(fn (): string => app(OtpChannelResolver::class)->active()->value)
+                            ->required(),
+                    ])
+                    ->action(fn (array $data) => $this->sendTestOtp($data)),
+            ])
+            ->schema([
+                Callout::make(__('filament.system_settings.otp_override.heading'))
+                    ->description(__('filament.system_settings.otp_override.body'))
+                    ->warning()
+                    ->visible(fn (): bool => app(OtpChannelResolver::class)->smsAlarmOverride())
+                    ->actions([
+                        Action::make('smsWorksAgain')
+                            ->label(__('filament.system_settings.otp_override.close'))
+                            ->requiresConfirmation()
+                            ->action(fn () => $this->closeSmsAlarm()),
+                    ])
+                    ->columnSpanFull(),
+                Toggle::make($sms)
+                    ->label(__("filament.system_settings.fields.{$sms}"))
+                    ->rule(fn (Get $get) => function (string $attribute, mixed $value, Closure $fail) use ($get, $whatsapp): void {
+                        if (! $value && ! $get($whatsapp)) {
+                            $fail(__('filament.system_settings.otp_none_enabled'));
+                        }
+                    })
+                    ->live(),
+                Toggle::make($whatsapp)
+                    ->label(__("filament.system_settings.fields.{$whatsapp}"))
+                    ->helperText(__("filament.system_settings.hints.{$whatsapp}"))
+                    ->live(),
+                Radio::make(OtpChannelResolver::ACTIVE)
+                    ->label(__('filament.system_settings.fields.'.OtpChannelResolver::ACTIVE))
+                    ->helperText(__('filament.system_settings.hints.'.OtpChannelResolver::ACTIVE))
+                    ->options($this->channelOptions())
+                    ->disableOptionWhen(fn (string $value, Get $get): bool => ! $get($value === OtpChannel::SMS->value ? $sms : $whatsapp))
+                    ->validationMessages(['in' => __('filament.system_settings.otp_active_disabled')])
+                    ->required()
+                    ->inline(),
+                Toggle::make(OtpChannelResolver::FALLBACK)
+                    ->label(__('filament.system_settings.fields.'.OtpChannelResolver::FALLBACK))
+                    ->helperText(__('filament.system_settings.hints.'.OtpChannelResolver::FALLBACK))
+                    ->disabled(fn (Get $get): bool => ! $both($get)),
+                View::make('filament.admin.otp-channel-status')
+                    ->viewData(fn (): array => [
+                        'stats' => app(OtpSendReport::class)->lastDays(7),
+                        'changes' => app(OtpSendReport::class)->recentChanges(),
+                    ])
+                    ->columnSpanFull(),
+            ])
+            ->columns(2);
+    }
+
+    /** @return array<string, string> */
+    private function channelOptions(): array
+    {
+        return collect(OtpChannel::cases())
+            ->mapWithKeys(fn (OtpChannel $channel): array => [$channel->value => $channel->label()])
+            ->all();
+    }
+
+    /**
+     * The rules a save must keep. At least one channel stays on. The active
+     * channel must be one that is on: turning the active one off means
+     * picking the other in the same save. The fallback needs both, and is
+     * turned off with either.
+     *
+     * @param  array<string, mixed>  $state
+     * @return array<string, mixed>
+     */
+    private function guardOtpChannels(array $state): array
+    {
+        $sms = (bool) Arr::get($state, OtpChannelResolver::SMS_ENABLED);
+        $whatsapp = (bool) Arr::get($state, OtpChannelResolver::WHATSAPP_ENABLED);
+        $active = OtpChannel::tryFrom((string) Arr::get($state, OtpChannelResolver::ACTIVE));
+
+        if (! $sms && ! $whatsapp) {
+            throw ValidationException::withMessages([
+                'data.'.OtpChannelResolver::SMS_ENABLED => __('filament.system_settings.otp_none_enabled'),
+            ]);
+        }
+
+        $on = $active === OtpChannel::SMS ? $sms : ($active === OtpChannel::WHATSAPP && $whatsapp);
+
+        if (! $on) {
+            throw ValidationException::withMessages([
+                'data.'.OtpChannelResolver::ACTIVE => __('filament.system_settings.otp_active_disabled'),
+            ]);
+        }
+
+        // A disabled toggle is not submitted at all.
+        Arr::set($state, OtpChannelResolver::FALLBACK, $sms && $whatsapp && (bool) Arr::get($state, OtpChannelResolver::FALLBACK));
+
+        return $state;
+    }
+
+    /** @param  array{phone: string, channel: string}  $data */
+    public function sendTestOtp(array $data): void
+    {
+        /** @var User $user */
+        $user = Auth::user();
+
+        if (! RateLimiter::attempt('otp-test:'.$user->id, 5, fn () => true, 60)) {
+            Notification::make()->danger()->title(__('filament.system_settings.otp_test.too_many'))->send();
+
+            return;
+        }
+
+        $channel = OtpChannel::from($data['channel']);
+        $phone = PhoneNumber::parse($data['phone'])->e164;
+
+        $attempt = app(OtpDispatcher::class)->sendTest($channel, $phone);
+
+        if ($attempt->status === OtpSendAttempt::SENT) {
+            Notification::make()->success()
+                ->title(__('filament.system_settings.otp_test.sent', ['channel' => $channel->label()]))
+                ->body($attempt->provider_message_id)
+                ->send();
+
+            return;
+        }
+
+        Notification::make()->danger()->persistent()
+            ->title(__('filament.system_settings.otp_test.failed', ['channel' => $channel->label()]))
+            ->body(trim(($attempt->error_code ? '['.$attempt->error_code.'] ' : '').$attempt->error))
+            ->send();
+    }
+
+    /** "SMS works again": ends the alarm, so codes follow the active channel. */
+    public function closeSmsAlarm(): void
+    {
+        $alarm = OtpAlarm::current();
+
+        if ($alarm !== null && $alarm->channel === OtpChannel::SMS) {
+            app(OtpAlarmMonitor::class)->close($alarm);
+        }
+
+        Notification::make()->success()->title(__('filament.system_settings.otp_override.closed'))->send();
     }
 
     private function normalise(mixed $value): mixed
