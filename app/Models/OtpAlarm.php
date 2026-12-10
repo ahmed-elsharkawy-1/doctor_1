@@ -52,4 +52,10 @@ class OtpAlarm extends Model
     {
         return static::query()->open()->latest('id')->first();
     }
+
+    /** The alarm still going on this channel, if there is one. */
+    public static function currentFor(OtpChannel $channel): ?self
+    {
+        return static::query()->open()->where('channel', $channel)->latest('id')->first();
+    }
 }

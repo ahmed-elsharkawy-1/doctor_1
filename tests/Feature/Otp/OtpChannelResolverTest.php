@@ -160,6 +160,80 @@ class OtpChannelResolverTest extends TestCase
         $this->assertSame(OtpChannel::SMS, $alarm->channel);
     }
 
+    public function test_closing_the_sms_alarm_by_hand_does_not_reopen_it_on_the_same_codes(): void
+    {
+        $this->alarmThresholds();
+        $clinic = Clinic::factory()->create();
+        $this->untypedCodes($clinic, OtpChannel::SMS, [10, 15, 20, 25, 30]);
+
+        $alarm = app(OtpAlarmMonitor::class)->check();
+        $this->assertNotNull($alarm);
+        Mail::assertSentCount(1);
+
+        Carbon::setTestNow(Carbon::now()->addMinute());
+        app(OtpAlarmMonitor::class)->close($alarm);
+
+        Carbon::setTestNow(Carbon::now()->addMinute());
+        $this->assertNull(app(OtpAlarmMonitor::class)->check());
+        $this->assertSame(1, OtpAlarm::count());
+
+        // New SMS codes nobody types still raise a new one.
+        $this->untypedCodes($clinic, OtpChannel::SMS, [-30, -35, -40, -45, -50], '+20110000000');
+        Carbon::setTestNow(Carbon::now()->addMinutes(56));
+
+        $this->assertNotNull(app(OtpAlarmMonitor::class)->check());
+        $this->assertSame(2, OtpAlarm::count());
+    }
+
+    public function test_whatsapp_is_watched_while_an_sms_alarm_is_open(): void
+    {
+        $this->alarmThresholds();
+        $clinic = Clinic::factory()->create();
+        $sms = $this->openAlarm(OtpChannel::SMS);
+
+        $this->untypedCodes($clinic, OtpChannel::WHATSAPP, [10, 15, 20, 25, 30]);
+
+        $this->assertTrue($sms->is(app(OtpAlarmMonitor::class)->check()));
+
+        $whatsapp = OtpAlarm::currentFor(OtpChannel::WHATSAPP);
+        $this->assertNotNull($whatsapp);
+        $this->assertNull($sms->fresh()->ended_at);
+    }
+
+    public function test_sms_is_not_a_fallback_while_its_alarm_is_open(): void
+    {
+        $this->channels(active: 'sms', sms: true, whatsapp: true, fallback: true);
+        $this->openAlarm(OtpChannel::SMS);
+
+        $this->assertSame(OtpChannel::WHATSAPP, $this->resolver()->channel());
+        $this->assertNull($this->resolver()->fallbackFor(OtpChannel::WHATSAPP));
+        // WhatsApp is still a fallback from SMS: its own alarm is not open.
+        $this->assertSame(OtpChannel::WHATSAPP, $this->resolver()->fallbackFor(OtpChannel::SMS));
+    }
+
+    private function alarmThresholds(): void
+    {
+        config([
+            'clinic.otp_alarm.enabled' => true,
+            'clinic.otp_alarm.min_codes' => 5,
+            'clinic.otp_alarm.min_phones' => 3,
+            'clinic.otp_alarm.window_minutes' => 60,
+            'clinic.otp_alarm.grace_minutes' => 5,
+            'clinic.otp_alarm.emails' => 'ops@elayadah.test',
+        ]);
+    }
+
+    /** @param  list<int>  $minutesAgo  negative for minutes from now */
+    private function untypedCodes(Clinic $clinic, OtpChannel $channel, array $minutesAgo, string $prefix = '+20100000000'): void
+    {
+        foreach ($minutesAgo as $i => $ago) {
+            $at = Carbon::now()->subMinutes($ago);
+            PhoneVerification::factory()->forPhone($clinic, $prefix.$i)->create([
+                'channel' => $channel, 'created_at' => $at, 'updated_at' => $at, 'sent_at' => $at,
+            ]);
+        }
+    }
+
     private function openAlarm(OtpChannel $channel): OtpAlarm
     {
         return OtpAlarm::create([

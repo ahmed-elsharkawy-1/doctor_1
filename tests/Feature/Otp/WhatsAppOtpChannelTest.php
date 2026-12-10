@@ -5,11 +5,13 @@ namespace Tests\Feature\Otp;
 use App\Enums\OtpChannel;
 use App\Exceptions\ApiException;
 use App\Models\Clinic;
+use App\Models\OtpAlarm;
 use App\Models\OtpSendAttempt;
 use App\Models\PhoneVerification;
 use App\Services\Messaging\OtpSender;
 use App\Services\V1\Patients\PhoneVerificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Carbon;
@@ -239,6 +241,60 @@ class WhatsAppOtpChannelTest extends TestCase
             $this->service()->request($this->clinic, self::PHONE);
         } finally {
             $this->assertSame([], $this->sms->sent);
+        }
+    }
+
+    public function test_a_timeout_does_not_fall_back_because_the_code_may_have_arrived(): void
+    {
+        config(['clinic.self_booking.otp.channels.fallback' => true]);
+        Http::fake([self::ENDPOINT => fn () => throw new ConnectionException(
+            'cURL error 28: Operation timed out after 15001 milliseconds with 0 bytes received',
+        )]);
+
+        try {
+            $this->service()->request($this->clinic, self::PHONE);
+            $this->fail('A timed-out code is reported, not sent twice.');
+        } catch (ApiException $e) {
+            $this->assertSame(503, $e->httpStatus);
+        }
+
+        $this->assertSame([], $this->sms->sent);
+        $this->assertDatabaseHas('otp_send_attempts', ['channel' => 'whatsapp', 'status' => 'failed']);
+        $this->assertDatabaseMissing('otp_send_attempts', ['channel' => 'sms']);
+    }
+
+    public function test_a_refused_connection_still_falls_back(): void
+    {
+        config(['clinic.self_booking.otp.channels.fallback' => true]);
+        Http::fake([self::ENDPOINT => fn () => throw new ConnectionException(
+            'cURL error 7: Failed to connect to graph.facebook.com port 443: Connection refused',
+        )]);
+
+        $verification = $this->service()->request($this->clinic, self::PHONE)->refresh();
+
+        $this->assertSame(OtpChannel::SMS, $verification->channel);
+        $this->assertCount(1, $this->sms->sent);
+    }
+
+    public function test_whatsapp_does_not_fall_back_to_sms_while_sms_is_down(): void
+    {
+        config([
+            'clinic.self_booking.otp.channels.active' => 'sms',
+            'clinic.self_booking.otp.channels.fallback' => true,
+        ]);
+        OtpAlarm::create([
+            'channel' => OtpChannel::SMS, 'started_at' => Carbon::now()->subHour(),
+            'codes' => 5, 'phones' => 3, 'refused' => 0,
+        ]);
+        Http::fake([self::ENDPOINT => Http::response(['error' => ['message' => 'Refused', 'code' => 131000]], 400)]);
+
+        $this->expectException(ApiException::class);
+
+        try {
+            $this->service()->request($this->clinic, self::PHONE);
+        } finally {
+            $this->assertSame([], $this->sms->sent);
+            $this->assertDatabaseHas('phone_verifications', ['channel' => 'whatsapp']);
         }
     }
 

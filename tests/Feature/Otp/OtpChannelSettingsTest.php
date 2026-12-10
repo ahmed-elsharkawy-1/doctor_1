@@ -266,13 +266,15 @@ class OtpChannelSettingsTest extends TestCase
         OtpSendAttempt::create($row + ['channel' => 'whatsapp', 'status' => 'delivered']);
         OtpSendAttempt::create($row + ['channel' => 'whatsapp', 'status' => 'failed']);
         OtpSendAttempt::create($row + ['channel' => 'sms', 'status' => 'sent', 'fallback_used' => true]);
+        // A fallback that failed too: counted as failed, not as a fallback.
+        OtpSendAttempt::create($row + ['channel' => 'whatsapp', 'status' => 'failed', 'fallback_used' => true]);
         OtpSendAttempt::create($row + ['channel' => 'sms', 'status' => 'sent', 'is_test' => true]);
         $old = OtpSendAttempt::create($row + ['channel' => 'sms', 'status' => 'sent']);
         $old->forceFill(['created_at' => Carbon::now()->subDays(8)])->save();
 
         $html = Livewire::test(SystemSettingsPage::class)->html();
 
-        $this->assertMatchesRegularExpression('/data-otp-stats="whatsapp">.*?<td[^>]*>1<\/td>\s*<td[^>]*>1<\/td>\s*<td[^>]*>0<\/td>/s', $html);
+        $this->assertMatchesRegularExpression('/data-otp-stats="whatsapp">.*?<td[^>]*>1<\/td>\s*<td[^>]*>2<\/td>\s*<td[^>]*>0<\/td>/s', $html);
         $this->assertMatchesRegularExpression('/data-otp-stats="sms">.*?<td[^>]*>1<\/td>\s*<td[^>]*>0<\/td>\s*<td[^>]*>1<\/td>/s', $html);
     }
 }

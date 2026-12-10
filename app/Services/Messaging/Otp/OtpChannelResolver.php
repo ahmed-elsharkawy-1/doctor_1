@@ -56,7 +56,7 @@ class OtpChannelResolver
     public function smsAlarmOverride(): bool
     {
         return $this->enabled(OtpChannel::WHATSAPP)
-            && OtpAlarm::current()?->channel === OtpChannel::SMS;
+            && OtpAlarm::currentFor(OtpChannel::SMS) !== null;
     }
 
     /** Where the next code goes. */
@@ -74,11 +74,19 @@ class OtpChannelResolver
 
     /**
      * The channel to try when sending on `$channel` failed, or the one a
-     * patient may ask for instead. Null without the fallback, or without
-     * both channels on.
+     * patient may ask for instead. Null without the fallback, without both
+     * channels on, or while the other channel's codes are known not to
+     * arrive: offering SMS during an SMS outage would retire a WhatsApp
+     * code that works for one that never comes.
      */
     public function fallbackFor(OtpChannel $channel): ?OtpChannel
     {
-        return $this->fallbackEnabled() ? $channel->other() : null;
+        $other = $channel->other();
+
+        if (! $this->fallbackEnabled() || OtpAlarm::currentFor($other) !== null) {
+            return null;
+        }
+
+        return $other;
     }
 }

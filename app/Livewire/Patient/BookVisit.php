@@ -926,15 +926,6 @@ class BookVisit extends Component
     }
 
     /**
-     * ApiException renders itself as a JSON envelope, which would break the
-     * Livewire response — so it is caught and shown on the page instead. The
-     * message is already translated.
-     *
-     * @param  string|Closure|null  $success  a closure is read after the action,
-     *                                        for a notice that depends on what it did
-     * @param  callable|null  $onFailure  tidy-up when the action was refused
-     */
-    /**
      * Where the code on screen went, and the other channel the patient may
      * ask for once the resend cooldown is over.
      *
@@ -958,6 +949,15 @@ class BookVisit extends Component
         ];
     }
 
+    /**
+     * ApiException renders itself as a JSON envelope, which would break the
+     * Livewire response — so it is caught and shown on the page instead. The
+     * message is already translated.
+     *
+     * @param  string|Closure|null  $success  a closure is read after the action,
+     *                                        for a notice that depends on what it did
+     * @param  callable|null  $onFailure  tidy-up when the action was refused
+     */
     private function run(callable $action, string|Closure|null $success, ?callable $onFailure = null): void
     {
         try {

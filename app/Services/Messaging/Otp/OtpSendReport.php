@@ -14,7 +14,7 @@ class OtpSendReport
     /**
      * Per channel, over the last `$days` days, test sends left out: codes
      * sent, sends that failed (at once or later by webhook), and codes that
-     * went out on this channel as the fallback.
+     * went out on this channel as the fallback (sent ones only).
      *
      * @return array<string, array{label: string, sent: int, failed: int, fallbacks: int}>
      */
@@ -36,7 +36,9 @@ class OtpSendReport
                 'label' => $channel->label(),
                 'sent' => (int) $mine->where('status', '!==', OtpSendAttempt::FAILED)->sum('total'),
                 'failed' => (int) $mine->where('status', OtpSendAttempt::FAILED)->sum('total'),
-                'fallbacks' => (int) $mine->where('fallback_used', true)->sum('total'),
+                // Only fallbacks that went out; a failed one is under failed.
+                'fallbacks' => (int) $mine->where('fallback_used', true)
+                    ->where('status', '!==', OtpSendAttempt::FAILED)->sum('total'),
             ];
         }
 

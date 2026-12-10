@@ -8,14 +8,16 @@ use App\Models\Clinic;
 use App\Models\OtpSendAttempt;
 use App\Models\PhoneVerification;
 use Exception;
+use Illuminate\Http\Client\ConnectionException;
 use RuntimeException;
 
 /**
  * Sends a code on a channel, falls back to the other one when that fails,
  * and records every try in `otp_send_attempts`.
  *
- * Any failure falls back: an HTTP error, a timeout, a missing key, or one of
- * Meta's codes (131000, 131005, 131008, 131026, 132001…). Meta often reports
+ * Any failure but a timeout falls back: an HTTP error, a refused connection,
+ * a missing key, or one of Meta's codes (131000, 131005, 131008, 131026,
+ * 132001…). Meta often reports
  * 131026 later, in a status webhook, so that one cannot fall back here; the
  * webhook marks the attempt failed (DeliveryReceipts) and the patient still
  * has the "send it by …" link.
@@ -46,7 +48,11 @@ class OtpDispatcher
 
             return new OtpDelivery($channel, false, $id);
         } catch (Exception $first) {
-            $other = $this->resolver->fallbackFor($channel);
+            // A timeout may still have delivered the code. Sending it again
+            // on the other channel would mean two messages, two charges
+            // against the hourly cap, and "we could not send on WhatsApp"
+            // about a message that arrived.
+            $other = $this->timedOut($first) ? null : $this->resolver->fallbackFor($channel);
 
             if ($other === null) {
                 throw $first;
@@ -148,6 +154,17 @@ class OtpDispatcher
         return $e instanceof WhatsAppApiException
             ? new WhatsAppApiException($message, $e->metaCode, $e->httpStatus)
             : new RuntimeException($message);
+    }
+
+    /**
+     * The provider did not answer in time, as opposed to refusing or being
+     * unreachable. cURL's error 28 is the timeout; a refused connection or
+     * an unknown host never reached anyone, and may fall back.
+     */
+    private function timedOut(Exception $e): bool
+    {
+        return $e instanceof ConnectionException
+            && (str_contains($e->getMessage(), 'cURL error 28') || stripos($e->getMessage(), 'timed out') !== false);
     }
 
     private function errorCode(Exception $e): ?string

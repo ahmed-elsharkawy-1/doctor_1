@@ -385,9 +385,9 @@ class SystemSettingsPage extends Page
     /** "SMS works again": ends the alarm, so codes follow the active channel. */
     public function closeSmsAlarm(): void
     {
-        $alarm = OtpAlarm::current();
+        $alarm = OtpAlarm::currentFor(OtpChannel::SMS);
 
-        if ($alarm !== null && $alarm->channel === OtpChannel::SMS) {
+        if ($alarm !== null) {
             app(OtpAlarmMonitor::class)->close($alarm);
         }
 

@@ -27,10 +27,10 @@ use Throwable;
  * Codes the provider refused outright are counted too. Those patients saw an
  * error rather than silence, but nobody else did.
  *
- * One alarm at a time. It tells the admins by email and WhatsApp when it
- * opens, and once more when a code is typed again, never in between. Each
- * channel stands alone: one that fails is tried again on the next check
- * without repeating the other.
+ * One alarm per code channel (SMS, WhatsApp) at a time. It tells the admins
+ * by email and WhatsApp when it opens, and once more when a code is typed
+ * again, never in between. Email and WhatsApp stand alone: one that fails is
+ * tried again on the next check without repeating the other.
  */
 class OtpAlarmMonitor
 {
@@ -40,30 +40,31 @@ class OtpAlarmMonitor
 
     public function __construct(private readonly MessageSender $whatsapp) {}
 
-    /** The alarm open after this check, if any. */
+    /**
+     * The alarm open after this check, if any (SMS first when both are).
+     *
+     * Each channel on its own: WhatsApp codes being typed say nothing about
+     * whether SMS codes arrive. And an open alarm on one channel must not
+     * stop the other being watched: while SMS is down every code goes by
+     * WhatsApp, which is exactly when WhatsApp failing would strand everyone.
+     */
     public function check(): ?OtpAlarm
     {
-        $open = OtpAlarm::current();
+        $result = null;
 
-        if ($open !== null) {
-            return $this->follow($open);
-        }
-
-        if (! config('clinic.otp_alarm.enabled')) {
-            return null;
-        }
-
-        // Each channel on its own: WhatsApp codes being typed say nothing
-        // about whether SMS codes arrive.
         foreach (OtpChannel::cases() as $channel) {
-            $alarm = $this->detect($channel);
+            $open = OtpAlarm::currentFor($channel);
 
-            if ($alarm !== null) {
-                return $alarm;
-            }
+            $alarm = match (true) {
+                $open !== null => $this->follow($open),
+                (bool) config('clinic.otp_alarm.enabled') => $this->detect($channel),
+                default => null,
+            };
+
+            $result ??= $alarm;
         }
 
-        return null;
+        return $result;
     }
 
     private function detect(OtpChannel $channel): ?OtpAlarm
@@ -78,8 +79,15 @@ class OtpAlarmMonitor
             return null;
         }
 
+        // Codes from before the last alarm on this channel ended were that
+        // alarm's. Counted again, an admin's "SMS works again" would reopen
+        // it on the next check: during the override no SMS code is sent,
+        // so none is typed either.
+        $lastEnded = OtpAlarm::query()->where('channel', $channel)->max('ended_at');
+
         $codes = PhoneVerification::query()
             ->where('channel', $channel)
+            ->when($lastEnded !== null, fn ($query) => $query->where('created_at', '>', $lastEnded))
             ->where('created_at', '>=', $from)
             ->where('created_at', '<=', $until)
             ->whereNull('verified_at')

@@ -7,6 +7,7 @@ use App\Enums\DayOfWeek;
 use App\Enums\OtpChannel;
 use App\Exceptions\ApiException;
 use App\Livewire\Patient\BookVisit;
+use App\Models\OtpAlarm;
 use App\Services\Messaging\OtpSender;
 use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Patients\PhoneVerificationService;
@@ -125,6 +126,26 @@ class OtpResendChannelTest extends TestCase
         Carbon::setTestNow(Carbon::now()->addSeconds(45));
 
         $page->call('$refresh')->assertViewHas('switchInSeconds', 15);
+    }
+
+    public function test_sms_is_not_offered_while_sms_is_down(): void
+    {
+        OtpAlarm::create([
+            'channel' => OtpChannel::SMS, 'started_at' => Carbon::now()->subHour(),
+            'codes' => 5, 'phones' => 3, 'refused' => 0,
+        ]);
+
+        $page = $this->codeScreen()
+            ->assertSee(__('patient.otp.sent_on.whatsapp'))
+            ->assertDontSee(__('patient.otp.switch_to.sms'))
+            ->assertViewHas('switchChannel', null);
+
+        // Asking for it anyway keeps the code on WhatsApp.
+        Carbon::setTestNow(Carbon::now()->addSeconds(61));
+        $page->call('resendCode', 'sms')->assertSet('failed', false);
+
+        $this->assertSame([], $this->sms->sent);
+        $this->assertCount(2, $this->whatsapp);
     }
 
     public function test_no_other_channel_without_the_fallback(): void
