@@ -23,6 +23,7 @@ that way on a public host.
 | [`openapi.yaml`](openapi.yaml) | **The source of truth.** OpenAPI 3.1, all documented public endpoints. |
 | [`doctor1.postman_collection.json`](doctor1.postman_collection.json) | Generated. Import into Postman. |
 | [`doctor1.postman_environment.json`](doctor1.postman_environment.json) | Generated. `base_url`, `token`, `locale`. |
+| [`booking-reliability-contract.md`](booking-reliability-contract.md) | What the Booking Reliability release (PR #50) changed in the API: new endpoint, fields, enum values and errors, with examples. |
 
 ### Using it in Postman
 
@@ -695,10 +696,49 @@ as the web calls screen.
   a translated `title` and its `rows`. A row has `booking_id`, `start_time`,
   `visit_type`, `patient` (with the full `phone` for the call button),
   `class`, `summary`, `action` (`{value, display}` or null) and `notes`
-  (each `{value, display}`).
+  (each `{value, display}`), and `shares_slot_with` (set on the second
+  booking of a shared slot).
 - `risky_windows`: runs of two or more high-risk bookings in a row, with
   `from`, `to` and their `booking_ids`: times the doctor may be left
   waiting with nobody to see.
+
+```json
+{
+  "date": { "value": "2026-12-08", "display": "8 ديسمبر 2026" },
+  "total": 4,
+  "sections": [
+    {
+      "key": "high",
+      "title": "غير ملتزمين — مكالمة الصبح",
+      "rows": [
+        {
+          "booking_id": 2,
+          "start_time": { "value": "17:00", "display": "5:00 م" },
+          "visit_type": { "id": 1, "name": "كشف" },
+          "patient": {
+            "id": 1, "code": "60001", "name": "عزه السيد حسن",
+            "phone": { "value": "+201814651845", "display": "01814651845" }
+          },
+          "class": { "value": "not_committed", "display": "غير ملتزم" },
+          "summary": "حضور 0 من 1 · عدم حضور 1",
+          "action": { "value": "call_warn_no_show", "display": "مكالمة + تنبيه إن الغياب من غير ما تبلّغ ممكن يمنع الحجز أونلاين" },
+          "notes": [],
+          "shares_slot_with": null
+        }
+      ]
+    },
+    { "key": "watch", "title": "ملتزمين فاتهم ميعاد قبل كده — متابعة", "rows": [] },
+    { "key": "new", "title": "جداد — مكالمة تأكيد", "rows": [] },
+    { "key": "committed", "title": "ملتزمين", "rows": [] }
+  ],
+  "risky_windows": [
+    { "from": { "value": "17:00", "display": "5:00 م" }, "to": { "value": "17:40", "display": "5:40 م" }, "booking_ids": [2, 4] }
+  ]
+}
+```
+
+Full field list, sections, actions and notes:
+[booking-reliability-contract.md](booking-reliability-contract.md#2-get-calls-new).
 
 ### Smart overbooking
 

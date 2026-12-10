@@ -684,8 +684,9 @@ paths:
       parameters:
         - { name: in, in: query, schema: { type: integer, minimum: 0, maximum: 2, default: 1 } }
       responses:
-        "200": { description: OK }
-        "422": { description: "`in` outside 0–2" }
+        "200": { $ref: "#/components/responses/ConfirmationCallsResponse" }
+        "403": { description: "Missing `queue.manage`" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
   /emergency/branches:
     get:
       tags: [Emergency]
@@ -1395,8 +1396,12 @@ paths:
               properties:
                 reason:
                   type: string
-                  enum: [patient_cancelled]
+                  enum: [patient_cancelled, clinic]
                   description: |
+                    `patient_cancelled`: the patient asked; it counts against
+                    her (a late cancel, under 5 hours before, is 1 point).
+                    `clinic`: the clinic cancelled (the doctor cannot come,
+                    booked by mistake); never counts against the patient.
                     `emergency` is set by the postpone flow and `incomplete` by
                     the nightly job; both are rejected here.
                   example: patient_cancelled
@@ -2575,6 +2580,16 @@ components:
                       items:
                         type: array
                         items: { $ref: "#/components/schemas/CallListRow" }
+    ConfirmationCallsResponse:
+      description: OK
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/SuccessEnvelope"
+              - type: object
+                properties:
+                  data: { $ref: "#/components/schemas/ConfirmationCalls" }
     WhatsAppDisabled:
       description: |
         `WHATSAPP_DISABLED` — a super admin has switched WhatsApp off for this
@@ -3099,6 +3114,7 @@ components:
         id: { type: integer }
         status: { $ref: "#/components/schemas/Display" }
         cancel_reason:
+          description: "`patient_cancelled`, `clinic` (new: the clinic cancelled, never held against the patient), `emergency` or `incomplete`. Null unless cancelled."
           oneOf:
             - allOf: [{ $ref: "#/components/schemas/Display" }]
             - type: "null"
@@ -3550,6 +3566,72 @@ components:
                       reasons:
                         type: array
                         items: { type: string, enum: [name, device] }
+
+    ConfirmationCalls:
+      type: object
+      description: The day's confirmation calls (GET /calls). See booking-reliability-contract.md.
+      properties:
+        date: { $ref: "#/components/schemas/Display" }
+        total: { type: integer, description: Rows across all sections. }
+        sections:
+          type: array
+          description: Always all four, in this order. A section may have no rows.
+          items:
+            type: object
+            properties:
+              key: { type: string, enum: [high, watch, new, committed] }
+              title: { type: string, description: Translated heading; show as is. }
+              rows:
+                type: array
+                items: { $ref: "#/components/schemas/ConfirmationCallRow" }
+        risky_windows:
+          type: array
+          description: Runs of two or more high-risk bookings in a row, in time order.
+          items:
+            type: object
+            properties:
+              from: { $ref: "#/components/schemas/Display" }
+              to:
+                description: The end of the last booking in the run.
+                allOf: [{ $ref: "#/components/schemas/Display" }]
+              booking_ids: { type: array, items: { type: integer } }
+
+    ConfirmationCallRow:
+      type: object
+      properties:
+        booking_id: { type: integer }
+        start_time:
+          oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
+        visit_type:
+          oneOf:
+            - type: object
+              properties:
+                id: { type: integer }
+                name: { type: string }
+            - type: "null"
+        patient:
+          type: object
+          properties:
+            id: { type: integer }
+            code: { type: string }
+            name: { type: string }
+            phone:
+              description: The full number, for the call button.
+              oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
+        class:
+          description: "`very_committed`, `committed`, `not_committed` or `new`."
+          allOf: [{ $ref: "#/components/schemas/Display" }]
+        summary: { type: string, example: "حضور 0 من 1 · عدم حضور 1" }
+        action:
+          description: "What to do: `call`, `call_warn_no_show`, `call_warn_late_cancel`, `confirm_call` or `remind_on_time`. Null when nothing is needed."
+          oneOf: [{ $ref: "#/components/schemas/Display" }, { type: "null" }]
+        notes:
+          type: array
+          description: "`check_visit_type`, `message_failed`, `blocked`, `shared_phone_risky`, `shared_slot`, `possible_match`."
+          items: { $ref: "#/components/schemas/Display" }
+        shares_slot_with:
+          type: [integer, "null"]
+          description: Set on the second booking of a shared slot.
 
     LinkedPatientFile:
       type: object
