@@ -1917,11 +1917,14 @@ paths:
             `WAITING_LIST_DAY_NOT_FULL` (that visit type still has a free slot
             that day), `WAITING_LIST_CLOSED`, `WAITING_LIST_FULL`,
             `WAITING_LIST_ALREADY_BOOKED` or `WAITING_LIST_LEFT_TOO_OFTEN`.
+            `PATIENT_NOT_CHOSEN` when several patients share the number and
+            `patient_name` is none of them (no `new_patient`):
+            `error.details.patients` lists them.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
         "422":
-          description: "Validation failed, `INVALID_PHONE_NUMBER`, or `WAITING_LIST_OUTSIDE_ADD_WINDOW` (past the week ahead)"
+          description: "Validation failed, `INVALID_PHONE_NUMBER`, `WAITING_LIST_OUTSIDE_ADD_WINDOW` (past the week ahead), or `PHONE_FULL` when `new_patient` would go over the number's limit"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -3013,7 +3016,7 @@ components:
               name: { type: string }
         phone_full:
           type: boolean
-          description: The number holds as many patients as the clinic allows; booking someone new on it is refused with `PHONE_FULL`.
+          description: The number holds as many patients as the clinic allows; booking someone new on it is refused with `PHONE_FULL`. At a clinic without shared numbers (a per-clinic platform switch, off by default) a number holds one patient, so this is true as soon as it has one.
         is_returning: { type: boolean }
         name_conflict:
           type: boolean
@@ -3077,7 +3080,9 @@ components:
             booking is refused with `PATIENT_NOT_CHOSEN` (409, listing them in
             `error.details.patients`). One patient on the number is booked
             whatever the name. `PHONE_FULL` (422) when the number already holds
-            as many patients as the clinic allows.
+            as many patients as the clinic allows. Ignored at a clinic without
+            shared numbers (a per-clinic platform switch, off by default): a
+            known number then books its patient.
         visit_type_id: { type: integer, example: 1 }
         date: { type: string, format: date, example: "2026-08-08" }
         booking_kind:
