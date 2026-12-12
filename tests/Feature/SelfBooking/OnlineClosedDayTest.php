@@ -88,7 +88,7 @@ class OnlineClosedDayTest extends TestCase
     {
         return Livewire::test(BookVisit::class, ['slug' => $this->clinic->slug])
             ->call('start')
-            ->set('name', 'فاطمة')
+            ->set('name', 'فاطمة علي علي')
             ->set('phone', '01012225521')
             ->call('sendCode')
             ->set('code', $this->sender->lastCode())
