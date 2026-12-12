@@ -9,9 +9,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * Closes one day to bookings from the public page (`closed: true`), or opens
- * it again (`closed: false`). The secretary still books a closed day, and
- * bookings already on it stay.
+ * Closes one day to bookings from the public page at the branch the call
+ * acts on (`closed: true`), or opens it again (`closed: false`). The
+ * secretary still books a closed day, and bookings already on it stay.
  */
 class UpdateOnlineClosedDayController extends V1Controller
 {
@@ -27,12 +27,16 @@ class UpdateOnlineClosedDayController extends V1Controller
         $clinic = $this->clinic($request);
         $closed = filter_var($data['closed'], FILTER_VALIDATE_BOOLEAN);
 
+        // The branch the call acts on (X-Branch-Id), as the calendar it
+        // reads `online_booking_closed` from.
+        $branch = $this->branch($request);
+
         $closed
-            ? $this->days->close($clinic, $date, $this->user($request))
-            : $this->days->open($clinic, $date);
+            ? $this->days->close($clinic, $date, $this->user($request), branch: $branch)
+            : $this->days->open($clinic, $date, $this->user($request), branch: $branch);
 
         return ApiResponse::success(
-            ['date' => $date, 'online_booking_closed' => $closed],
+            ['date' => $date, 'branch_id' => $branch->id, 'online_booking_closed' => $closed],
             __($closed ? 'booking.online_closed.closed_ok' : 'booking.online_closed.opened_ok'),
         );
     }

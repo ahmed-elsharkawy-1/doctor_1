@@ -4,7 +4,6 @@ namespace App\Livewire\App;
 
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
-use App\Enums\DayOfWeek;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Services\V1\Booking\BookingService;
@@ -226,7 +225,7 @@ class Queue extends ClinicComponent
         $this->requireAbility('bookings.manage');
 
         $this->run(
-            fn () => app(OnlineClosedDayService::class)->close($this->clinic(), $this->safeDate($this->date)->toDateString(), auth()->user()),
+            fn () => app(OnlineClosedDayService::class)->close($this->clinic(), $this->safeDate($this->date)->toDateString(), auth()->user(), branch: $this->branch()),
             __('booking.online_closed.closed_ok'),
         );
     }
@@ -236,7 +235,7 @@ class Queue extends ClinicComponent
         $this->requireAbility('bookings.manage');
 
         $this->run(
-            fn () => app(OnlineClosedDayService::class)->open($this->clinic(), $this->safeDate($this->date)->toDateString()),
+            fn () => app(OnlineClosedDayService::class)->open($this->clinic(), $this->safeDate($this->date)->toDateString(), auth()->user(), branch: $this->branch()),
             __('booking.online_closed.opened_ok'),
         );
     }
@@ -264,13 +263,17 @@ class Queue extends ClinicComponent
         $day = $this->safeDate($this->date);
         $date = $day->toDateString();
 
+        // The branch on screen: its own hours and holidays, as the switch
+        // changes that branch only.
+        $branch = $this->branch();
+
         if (! app(PatientBookingService::class)->isWithinPatientWindow($clinic, $date)
-            || ! ($clinic->scheduleFor(DayOfWeek::fromDate($day))?->is_open ?? false)
-            || $clinic->holidays()->whereDate('date', $date)->exists()) {
+            || ! ($branch->scheduleOn($day)?->is_open ?? false)
+            || $branch->isClosedOn($date)) {
             return null;
         }
 
-        return ['closed' => app(OnlineClosedDayService::class)->isClosed($clinic, $date)];
+        return ['closed' => app(OnlineClosedDayService::class)->isClosed($clinic, $date, $branch)];
     }
 
     /**

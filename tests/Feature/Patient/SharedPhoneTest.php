@@ -310,8 +310,10 @@ class SharedPhoneTest extends TestCase
      */
     private function bookingPayload(array $overrides): array
     {
-        $saturday = now($this->clinic->timezone)->next('Saturday');
-        $schedule = $this->clinic->scheduleFor(DayOfWeek::SATURDAY);
+        // Tomorrow, whatever day it is: "next Saturday" run on a Saturday is
+        // a week away, past the booking window.
+        $day = now($this->clinic->timezone)->addDay();
+        $schedule = $this->clinic->scheduleFor(DayOfWeek::fromDate($day));
         $schedule->update(['is_open' => true]);
         if ($schedule->periods()->count() === 0) {
             $schedule->periods()->create(['start_time' => '09:00', 'end_time' => '12:00']);
@@ -320,7 +322,7 @@ class SharedPhoneTest extends TestCase
         return array_merge([
             'phone' => '01012225521',
             'visit_type_id' => $this->clinic->visitTypes()->value('id'),
-            'date' => $saturday->toDateString(),
+            'date' => $day->toDateString(),
             'start_time' => '09:00',
         ], $overrides);
     }

@@ -4,11 +4,14 @@ namespace App\Services\V1\Settings;
 
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingStatus;
+use App\Enums\ClinicDayAction;
+use App\Enums\ClinicDayChangeSource;
 use App\Exceptions\ApiException;
 use App\Models\Branch;
 use App\Models\Clinic;
 use App\Models\ClinicHoliday;
 use App\Models\User;
+use App\Services\V1\Clinic\ClinicDayLog;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +29,8 @@ use Illuminate\Support\Str;
  */
 class HolidayService
 {
+    public function __construct(private readonly ClinicDayLog $log) {}
+
     /**
      * Upcoming holidays only by default — past ones are noise on the settings
      * screen, but stay in the table so historical days still read correctly.
@@ -63,6 +68,7 @@ class HolidayService
         ?string $endDate = null,
         ?array $branchIds = null,
         ?User $actor = null,
+        ?ClinicDayChangeSource $source = null,
     ): ClinicHoliday {
         $dates = $this->dates($date, $endDate);
         $branchIds = $this->scope($clinic, $branchIds, $actor);
@@ -70,7 +76,7 @@ class HolidayService
         // Checked and written under a lock on the clinic row: a double click,
         // or an app retrying, must not add the same day twice now that no
         // unique key can stop it (a holiday may be one branch's).
-        return DB::transaction(function () use ($clinic, $dates, $branchIds, $note, $force): ClinicHoliday {
+        return DB::transaction(function () use ($clinic, $dates, $branchIds, $note, $force, $actor, $source): ClinicHoliday {
             Clinic::query()->whereKey($clinic->id)->lockForUpdate()->first();
 
             $taken = $this->alreadyOff($clinic, $dates, $branchIds);
@@ -115,6 +121,12 @@ class HolidayService
                         'note' => $note,
                     ]);
                     $first ??= $holiday;
+
+                    // One log row per date and branch closed, as stored.
+                    $this->log->record($clinic, $day, ClinicDayAction::HOLIDAY_ADDED, $actor, $source, array_filter([
+                        'note' => $note,
+                        'bookings_count' => $holiday->is($first) ? ($bookings ?: null) : null,
+                    ]), $branchId);
                 }
             }
 
@@ -125,7 +137,7 @@ class HolidayService
     /**
      * Removes the holiday, and the rest of its range or branches with it.
      */
-    public function delete(Clinic $clinic, int $holidayId, ?User $actor = null): void
+    public function delete(Clinic $clinic, int $holidayId, ?User $actor = null, ?ClinicDayChangeSource $source = null): void
     {
         $holiday = $clinic->holidays()->whereKey($holidayId)->first();
 
@@ -137,18 +149,19 @@ class HolidayService
             );
         }
 
-        if ($holiday->group_id === null) {
-            $holiday->delete();
-
-            return;
-        }
-
         // A range already under way keeps its past days: reports and the
         // days already lived read them (ELA-20).
-        $clinic->holidays()
-            ->where('group_id', $holiday->group_id)
-            ->whereDate('date', '>=', $this->today($clinic)->toDateString())
-            ->delete();
+        $removed = $holiday->group_id === null
+            ? collect([$holiday])
+            : $clinic->holidays()
+                ->where('group_id', $holiday->group_id)
+                ->whereDate('date', '>=', $this->today($clinic)->toDateString())
+                ->get();
+
+        foreach ($removed as $row) {
+            $row->delete();
+            $this->log->record($clinic, $row->date->toDateString(), ClinicDayAction::HOLIDAY_REMOVED, $actor, $source, branchId: $row->branch_id);
+        }
     }
 
     /**
@@ -180,14 +193,15 @@ class HolidayService
     /**
      * The branches the holiday closes, or null for every branch. A team
      * member works within their branches only (ELA-17): their "all" is all
-     * of theirs, and any other branch is ignored.
+     * of theirs, and any other branch is ignored. The doctor and the super
+     * admin reach every branch.
      *
      * @param  list<int>|null  $branchIds
      * @return list<int>|null
      */
     private function scope(Clinic $clinic, ?array $branchIds, ?User $actor): ?array
     {
-        $allowed = $actor === null || $actor->isOwner()
+        $allowed = $actor === null || $actor->isOwner() || $actor->isSuperAdmin()
             ? $clinic->branches()->pluck('id')
             : $actor->accessibleBranches($clinic)->pluck('id');
 
@@ -246,7 +260,7 @@ class HolidayService
      */
     private function mayChange(ClinicHoliday $holiday, ?User $actor): bool
     {
-        if ($actor === null || $actor->isOwner()) {
+        if ($actor === null || $actor->isOwner() || $actor->isSuperAdmin()) {
             return true;
         }
 

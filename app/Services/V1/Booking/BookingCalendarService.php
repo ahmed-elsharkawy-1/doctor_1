@@ -120,7 +120,15 @@ class BookingCalendarService
             ->map(static fn ($day) => $day instanceof DayOfWeek ? $day->value : (int) $day)
             ->flip();
 
-        $onlineClosed = $this->onlineClosedDays->closedBetween($clinic, $from->toDateString(), $to->toDateString());
+        // Dates the branch opened outside its weekly schedule.
+        $extraDays = $branch->extraDays()
+            ->whereDate('date', '>=', $from->toDateString())
+            ->whereDate('date', '<=', $to->toDateString())
+            ->pluck('date')
+            ->map(static fn ($date) => Carbon::parse($date)->toDateString())
+            ->flip();
+
+        $onlineClosed = $this->onlineClosedDays->closedBetween($clinic, $from->toDateString(), $to->toDateString(), $branch);
 
         $today = $this->slots->today($clinic)->toDateString();
         $days = [];
@@ -129,15 +137,16 @@ class BookingCalendarService
             $key = $date->toDateString();
             $day = DayOfWeek::fromDate($date);
             $isHoliday = $holidays->has($key);
+            $works = $openDays->has($day->value) || $extraDays->has($key);
 
             $days[] = [
                 'date' => $date->copy(),
                 'day' => $day,
-                'is_open' => ! $isHoliday && $openDays->has($day->value),
+                'is_open' => ! $isHoliday && $works,
                 'is_holiday' => $isHoliday,
                 // Only on a day the clinic works: a stored row for a day that
                 // has since become a holiday means nothing.
-                'online_booking_closed' => ! $isHoliday && $openDays->has($day->value) && $onlineClosed->has($key),
+                'online_booking_closed' => ! $isHoliday && $works && $onlineClosed->has($key),
                 'is_today' => $key === $today,
                 'counts' => $counts[$key] ?? $this->emptyCounts(),
             ];

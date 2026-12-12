@@ -6,7 +6,6 @@ use App\DTOs\V1\Booking\BookingData;
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingConfirmVersion;
 use App\Enums\BookingSource;
-use App\Enums\DayOfWeek;
 use App\Enums\OnlineBookingBlockReason;
 use App\Enums\OtpChannel;
 use App\Exceptions\ApiException;
@@ -128,7 +127,7 @@ class PatientBookingService
             return [];
         }
 
-        $schedule = ($branch ?? $clinic->firstBranch())->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = ($branch ?? $clinic->firstBranch())->scheduleOn($date);
         $periods = $schedule?->periods ?? collect();
 
         // No periods on record: one range across everything that is free.
@@ -224,6 +223,7 @@ class PatientBookingService
             $clinic,
             $days[0]['date']->toDateString(),
             end($days)['date']->toDateString(),
+            $branch,
         );
 
         return array_map(static function (array $day, int $offset) use ($closed, $window): array {
@@ -331,7 +331,7 @@ class PatientBookingService
         ?Branch $branch = null,
     ): ?DayAvailability {
         if (! $this->isWithinPatientWindow($clinic, $date)
-            || $this->onlineClosedDays->isClosed($clinic, $date)) {
+            || $this->onlineClosedDays->isClosed($clinic, $date, $branch)) {
             return null;
         }
 
@@ -399,7 +399,7 @@ class PatientBookingService
     private function workingHours(Clinic $clinic, Carbon $date, ?Branch $branch = null): array
     {
         // ELA-18: the branch's own week, like freeRanges().
-        $schedule = ($branch ?? $clinic->firstBranch())->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = ($branch ?? $clinic->firstBranch())->scheduleOn($date);
         $periods = $schedule?->periods ?? collect();
 
         return $periods
@@ -601,7 +601,7 @@ class PatientBookingService
     public function slotGroups(Clinic $clinic, DayAvailability $availability, ?Branch $branch = null): array
     {
         $date = $availability->date;
-        $schedule = ($branch ?? $clinic->firstBranch())->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = ($branch ?? $clinic->firstBranch())->scheduleOn($date);
 
         $periods = [];
 
@@ -973,7 +973,7 @@ class PatientBookingService
         $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
-        $this->onlineClosedDays->assertOpen($clinic, $date);
+        $this->onlineClosedDays->assertOpen($clinic, $date, $branch);
 
         return $this->holds->hold(
             $clinic,
@@ -1034,7 +1034,7 @@ class PatientBookingService
         $phone = $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
-        $this->onlineClosedDays->assertOpen($clinic, $date);
+        $this->onlineClosedDays->assertOpen($clinic, $date, $branch);
         $this->assertSelfBookable($clinic, $visitTypeId);
 
         // The verified number and the choice made on it are the identity; a
@@ -1128,7 +1128,7 @@ class PatientBookingService
 
         if (! $branch->offersWaitingList()
             || ! $this->isWithinPatientWindow($clinic, $date)
-            || $this->onlineClosedDays->isClosed($clinic, $date)
+            || $this->onlineClosedDays->isClosed($clinic, $date, $branch)
             || ! $this->waitingList->isJoinable($clinic, $date, $branch)) {
             return null;
         }
@@ -1157,7 +1157,7 @@ class PatientBookingService
         $phone = $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
-        $this->onlineClosedDays->assertOpen($clinic, $date);
+        $this->onlineClosedDays->assertOpen($clinic, $date, $branch);
         $visitType = $this->assertSelfBookable($clinic, $visitTypeId);
 
         // As in confirm(): held back, or one visit still to come, refuses the

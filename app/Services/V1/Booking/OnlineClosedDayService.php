@@ -4,17 +4,23 @@ namespace App\Services\V1\Booking;
 
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingSource;
+use App\Enums\ClinicDayAction;
+use App\Enums\ClinicDayChangeSource;
 use App\Exceptions\ApiException;
+use App\Models\Branch;
 use App\Models\Clinic;
 use App\Models\ClinicOnlineClosedDay;
 use App\Models\SlotHold;
 use App\Models\User;
+use App\Services\V1\Clinic\ClinicDayLog;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * Closing one day to bookings from the public page.
+ * Closing one day to bookings from the public page, at one branch or at
+ * every branch of the clinic.
  *
  * The secretary's switch for a day she wants to fill by phone only. Nothing
  * else changes: the day stays open in the schedule, the secretary books it,
@@ -23,62 +29,88 @@ use Illuminate\Support\Collection;
  */
 class OnlineClosedDayService
 {
-    public function __construct(private readonly ClinicDayLock $lock) {}
+    public function __construct(
+        private readonly ClinicDayLock $lock,
+        private readonly ClinicDayLog $log,
+    ) {}
 
     /**
+     * Closes the date at one branch, or at every branch when none is given.
+     *
      * Under the clinic-day lock that website holds and bookings re-check this
      * inside, so a patient part-way through cannot slip a booking or a hold
      * in alongside the close.
      */
-    public function close(Clinic $clinic, string $date, ?User $by = null): ClinicOnlineClosedDay
+    public function close(Clinic $clinic, string $date, ?User $by = null, ?ClinicDayChangeSource $source = null, ?Branch $branch = null): void
     {
         $day = $this->assertNotPast($clinic, $date);
+        $branches = $this->branches($clinic, $branch);
 
-        return $this->lock->claim($clinic, Carbon::parse($day, $clinic->timezone)->startOfDay(), function () use ($clinic, $day, $by): ClinicOnlineClosedDay {
-            // Matched with whereDate: a date column reads back with a time on
-            // some drivers, so an exact match would miss it.
-            $closed = $clinic->onlineClosedDays()->whereDate('date', $day)->first();
+        $this->lock->claim($clinic, Carbon::parse($day, $clinic->timezone)->startOfDay(), function () use ($clinic, $day, $by, $source, $branches): void {
+            foreach ($branches as $closing) {
+                // Matched with whereDate: a date column reads back with a time
+                // on some drivers, so an exact match would miss it.
+                if ($this->rows($clinic, $day, $closing)->exists()) {
+                    continue;
+                }
 
-            if ($closed === null) {
                 try {
-                    $closed = $clinic->onlineClosedDays()->create(['date' => $day, 'closed_by' => $by?->id]);
+                    $clinic->onlineClosedDays()->create(['branch_id' => $closing->id, 'date' => $day, 'closed_by' => $by?->id]);
+                    $this->log->record($clinic, $day, ClinicDayAction::ONLINE_CLOSED, $by, $source, branchId: $closing->id);
                 } catch (UniqueConstraintViolationException) {
                     // The app retrying: closed by the other request.
-                    $closed = $clinic->onlineClosedDays()->whereDate('date', $day)->firstOrFail();
                 }
             }
 
-            // After the row: a patient part-way through booking this day can
+            // After the rows: a patient part-way through booking this day can
             // no longer finish, so their claim on a time stops greying it out
             // for the secretary.
             SlotHold::query()
                 ->where('clinic_id', $clinic->id)
+                ->whereIn('branch_id', $branches->pluck('id'))
                 ->where('source', BookingSource::PATIENT_WEB)
                 ->whereDate('visit_date', $day)
                 ->delete();
-
-            return $closed;
         });
     }
 
-    public function open(Clinic $clinic, string $date): void
+    /** Opens the date at one branch, or at every branch when none is given. */
+    public function open(Clinic $clinic, string $date, ?User $by = null, ?ClinicDayChangeSource $source = null, ?Branch $branch = null): void
     {
-        $clinic->onlineClosedDays()->whereDate('date', $this->day($clinic, $date))->delete();
+        $day = $this->day($clinic, $date);
+
+        foreach ($this->branches($clinic, $branch) as $opening) {
+            // Logged only when a row went: opening an open day changes nothing.
+            if ($this->rows($clinic, $day, $opening)->delete() > 0) {
+                $this->log->record($clinic, $day, ClinicDayAction::ONLINE_OPENED, $by, $source, branchId: $opening->id);
+            }
+        }
     }
 
-    public function isClosed(Clinic $clinic, string $date): bool
+    /** At the branch; the clinic's first one when none is given. */
+    public function isClosed(Clinic $clinic, string $date, ?Branch $branch = null): bool
     {
-        return $clinic->onlineClosedDays()->whereDate('date', $this->day($clinic, $date))->exists();
+        $branch ??= $clinic->firstBranch();
+
+        return $branch !== null && $this->rows($clinic, $this->day($clinic, $date), $branch)->exists();
     }
 
     /**
-     * The closed dates between two days, keyed by date for a cheap lookup.
+     * The branch's closed dates between two days, keyed by date for a cheap
+     * lookup; the clinic's first branch when none is given.
      *
      * @return Collection<string, int>
      */
-    public function closedBetween(Clinic $clinic, string $from, string $to): Collection
+    public function closedBetween(Clinic $clinic, string $from, string $to, ?Branch $branch = null): Collection
     {
+        $branch ??= $clinic->firstBranch();
+
+        if ($branch === null) {
+            return collect();
+        }
+
         return $clinic->onlineClosedDays()
+            ->where('branch_id', $branch->id)
             ->whereDate('date', '>=', $this->day($clinic, $from))
             ->whereDate('date', '<=', $this->day($clinic, $to))
             ->pluck('date')
@@ -87,9 +119,9 @@ class OnlineClosedDayService
     }
 
     /** What a crafted request for a closed day gets; the page never offers one. */
-    public function assertOpen(Clinic $clinic, string $date): void
+    public function assertOpen(Clinic $clinic, string $date, ?Branch $branch = null): void
     {
-        if ($this->isClosed($clinic, $date)) {
+        if ($this->isClosed($clinic, $date, $branch)) {
             throw ApiException::make(
                 ApiErrorCode::CLINIC_CLOSED_THAT_DAY,
                 __('booking.self_booking.online_closed_day'),
@@ -97,6 +129,27 @@ class OnlineClosedDayService
                 http: 409,
             );
         }
+    }
+
+    /**
+     * The one branch asked for, never another clinic's; every branch when
+     * none is.
+     *
+     * @return Collection<int, Branch>
+     */
+    private function branches(Clinic $clinic, ?Branch $branch): Collection
+    {
+        if ($branch !== null && $branch->clinic_id === $clinic->id) {
+            return collect([$branch]);
+        }
+
+        return $clinic->branches()->reorder()->orderBy('id')->get();
+    }
+
+    /** @return HasMany<ClinicOnlineClosedDay, Clinic> */
+    private function rows(Clinic $clinic, string $day, Branch $branch): HasMany
+    {
+        return $clinic->onlineClosedDays()->where('branch_id', $branch->id)->whereDate('date', $day);
     }
 
     private function day(Clinic $clinic, string $date): string

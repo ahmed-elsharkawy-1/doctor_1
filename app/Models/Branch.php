@@ -80,6 +80,27 @@ class Branch extends Model
         return $this->hasMany(ClinicSchedule::class)->orderBy('day_of_week');
     }
 
+    /** @return HasMany<ClinicExtraDay, $this> */
+    public function extraDays(): HasMany
+    {
+        return $this->hasMany(ClinicExtraDay::class)->orderBy('date');
+    }
+
+    /**
+     * The hours on one date: an extra day opened for it when there is one,
+     * otherwise its weekday's. Holidays are not looked at here; whoever asks
+     * checks isClosedOn(), as for a weekday.
+     */
+    public function scheduleOn(Carbon|string $date): ?ClinicSchedule
+    {
+        $day = $date instanceof Carbon ? $date->toDateString() : Carbon::parse($date)->toDateString();
+
+        $extra = $this->extraDays()->whereDate('date', $day)->first();
+
+        return $extra?->asSchedule()
+            ?? $this->scheduleFor(DayOfWeek::fromDate(Carbon::parse($day)));
+    }
+
     public function scheduleFor(DayOfWeek $day): ?ClinicSchedule
     {
         return $this->schedules()->where('day_of_week', $day->value)->with('periods')->first();

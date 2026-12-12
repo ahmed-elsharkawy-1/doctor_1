@@ -4,7 +4,6 @@ namespace App\Services\V1\Displays;
 
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingStatus;
-use App\Enums\DayOfWeek;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Models\Branch;
@@ -133,7 +132,7 @@ class QueueDisplayService
             return false;
         }
 
-        $schedule = $branch->scheduleFor(DayOfWeek::fromDate($day));
+        $schedule = $branch->scheduleOn($day);
 
         if ($schedule === null || ! $schedule->is_open) {
             return false;

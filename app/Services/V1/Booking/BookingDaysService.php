@@ -61,6 +61,14 @@ class BookingDaysService
             ->map(static fn ($day) => $day instanceof DayOfWeek ? $day->value : (int) $day)
             ->flip();
 
+        // Dates the branch opened outside its weekly schedule.
+        $extraDays = $branch->extraDays()
+            ->whereDate('date', '>=', $today->toDateString())
+            ->whereDate('date', '<=', $today->copy()->addDays($dayCount - 1)->toDateString())
+            ->pluck('date')
+            ->map(static fn ($date) => Carbon::parse($date)->toDateString())
+            ->flip();
+
         $counts = $this->bookingCounts($branch, $today, $dayCount);
 
         for ($offset = 0; $offset < $dayCount; $offset++) {
@@ -71,7 +79,7 @@ class BookingDaysService
             $days[] = [
                 'date' => $date,
                 'day' => DayOfWeek::fromDate($date),
-                'is_open' => ! $isHoliday && $openDays->has(DayOfWeek::fromDate($date)->value),
+                'is_open' => ! $isHoliday && ($openDays->has(DayOfWeek::fromDate($date)->value) || $extraDays->has($key)),
                 'is_holiday' => $isHoliday,
                 'is_today' => $offset === 0,
                 'bookings_count' => $counts[$key]['total'] ?? 0,

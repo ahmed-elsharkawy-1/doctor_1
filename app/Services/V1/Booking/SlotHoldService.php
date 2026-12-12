@@ -76,7 +76,7 @@ class SlotHoldService
             // Under the lock the close takes too, so no website hold lands on
             // a day the moment after it was closed.
             if ($source === BookingSource::PATIENT_WEB) {
-                $this->onlineClosedDays->assertOpen($clinic, $day->toDateString());
+                $this->onlineClosedDays->assertOpen($clinic, $day->toDateString(), $branch);
             }
 
             // Asked with this holder's own token, so moving a hold back onto

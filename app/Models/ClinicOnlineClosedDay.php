@@ -6,13 +6,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A day the clinic closed to bookings from the public page. The clinic still
- * works that day; the secretary books it as usual.
+ * A day one branch is closed to bookings from the public page. The branch
+ * still works that day; the secretary books it as usual.
  */
 class ClinicOnlineClosedDay extends Model
 {
     protected $fillable = [
         'clinic_id',
+        'branch_id',
         'date',
         'closed_by',
     ];
@@ -22,6 +23,12 @@ class ClinicOnlineClosedDay extends Model
         return [
             'date' => 'date',
         ];
+    }
+
+    /** @return BelongsTo<Branch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     /** @return BelongsTo<Clinic, $this> */
