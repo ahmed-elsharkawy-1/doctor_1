@@ -429,6 +429,7 @@ Dense day strip plus sparse date-keyed booking cards. `status=` filters cards on
       "day_number": 8,
       "is_open": true,
       "is_holiday": false,
+      "online_booking_closed": false,
       "is_today": true,
       "counts": {
         "total": 4,
@@ -449,6 +450,11 @@ Dense day strip plus sparse date-keyed booking cards. `status=` filters cards on
 
 - `is_open` is already false on a holiday — check `is_holiday` only to show
   "إجازة" rather than a date.
+- `online_booking_closed: true` means the clinic closed the day to the public
+  booking page. `is_open` stays true because the clinic still books it. Show
+  the switch on the day: `PUT /online-closed-days/{date}` with
+  `{ "closed": true }` closes it and `{ "closed": false }` opens it again. A
+  day already over is refused with `SLOT_OUTSIDE_WINDOW`.
 - Booking cards are sorted in the order the doctor calls: `with_doctor`
   first; then the line — emergencies that have arrived (by arrival time),
   emergencies still on the way, then every normal booking **by appointment
@@ -536,17 +542,27 @@ so it can be called again as the form fills in.
   "last_visit": {
     "date": { "value": "2026-07-02", "display": "2 يوليو 2026" },
     "visit_type": { "id": 4, "name": "إعادة" }
+  },
+  "upcoming_booking": {
+    "id": 88,
+    "date": { "value": "2026-07-10", "display": "10 يوليو 2026" },
+    "start_time": { "value": "19:30", "display": "7:30 م" },
+    "after_midnight": false,
+    "visit_type": { "id": 4, "name": "إعادة" },
+    "source": { "value": "patient_web", "display": "حجز ذاتي" },
+    "status": { "value": "booked", "display": "محجوز" }
   }
 }
 ```
 
-Three flags drive the UI:
+These flags drive the UI:
 
 | Flag | Meaning | What to show |
 |---|---|---|
 | `found` | The phone is already on file | Prefill the name |
 | `name_conflict` | The typed name differs from the stored one | Ask: keep the stored name, or correct it — then send `update_patient_name: true` |
 | `visit_type_mismatch` | A returning patient is being booked under the "new concern" type | The inline warning with "تصحيح" / "تأكيد" |
+| `upcoming_booking` (not null) | The patient already has a visit still to come (`booked`, not yet begun), often booked on the website before phoning | A warning naming its day, time and source. **Do not block**: the secretary decides whether to book another |
 
 Patients are matched on the **normalised phone only**, never on name — `01012225521`,
 `+201012225521` and `00201012225521` are the same person. A patient belongs to
@@ -939,6 +955,28 @@ Where to show it:
   calendar, booking details), on `POST /patients/lookup`'s `patient`, and on
   search results — show a small "ممنوع من الحجز أونلاين" badge.
 
+#### `PUT /patients/{id}`
+
+Corrects the patient's name and phone from their page. Send both:
+
+```json
+{ "name": "منى أحمد", "phone": "01098765432" }
+```
+
+Answers with the whole patient file, the same as `GET /patients/{id}`. A phone
+that already belongs to another patient at this clinic is refused with
+`DUPLICATE_PHONE` (422); `details` has that patient's `patient_id`, `name` and
+`code`, and the message names them. The two files are never merged. Needs
+`bookings.manage`.
+
+Every change is kept in `patient_detail_changes`: the old and new name and
+phone, who changed them, and where (`patient_page`, or `booking` when the
+secretary confirms a corrected name with `update_patient_name`). A side that
+did not change is null, and a save that changes nothing writes no row.
+`GET /patients/{id}` (and this endpoint's answer) lists them as
+`detail_changes`, newest first, each with `source`, `changed_by` and
+`changed_at`. Show them on the patient's page.
+
 #### `POST /patients/{id}/online-booking`
 
 ```json
@@ -1112,6 +1150,7 @@ listing the valid values.
 | `BOOKING_NOT_FOUND` | 404 |
 | `BOOKING_NOT_EDITABLE` | 400 |
 | `INVALID_PHONE_NUMBER` | 422 |
+| `DUPLICATE_PHONE` | 422 |
 | `INVALID_STATUS_TRANSITION` | 409 |
 | `BOOKING_NOT_CANCELLABLE` | 400 |
 | `BOOKING_NOT_CONFIRMABLE` | 409 |

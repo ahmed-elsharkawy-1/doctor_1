@@ -4,6 +4,7 @@ namespace App\Services\Results\V1\Patients;
 
 use App\Models\Booking;
 use App\Models\Patient;
+use App\Models\PatientDetailChange;
 use App\Services\Results\ServiceResult;
 use App\Support\PhoneNumber;
 use App\Support\Wire;
@@ -59,6 +60,26 @@ final class PatientHistoryResult extends ServiceResult
             ],
             'online_booking' => $this->onlineBooking?->toArray(),
             'whatsapp' => $this->whatsApp?->toArray(),
+            // Every change to the name or phone, newest first. A side that
+            // did not change is null.
+            'detail_changes' => $this->patient->detailChanges()
+                ->with('changedBy:id,name')
+                ->get()
+                ->map(fn (PatientDetailChange $change): array => [
+                    'id' => $change->id,
+                    'old_name' => $change->old_name,
+                    'new_name' => $change->new_name,
+                    'old_phone' => $change->old_phone === null ? null : Wire::phone(PhoneNumber::tryParse($change->old_phone)),
+                    'new_phone' => $change->new_phone === null ? null : Wire::phone(PhoneNumber::tryParse($change->new_phone)),
+                    'source' => Wire::enum($change->source, $change->source->label()),
+                    'changed_by' => $change->changedBy === null ? null : [
+                        'id' => $change->changedBy->id,
+                        'name' => $change->changedBy->name,
+                    ],
+                    'changed_at' => Wire::dateTime($change->created_at->timezone($this->patient->clinic->timezone)),
+                ])
+                ->values()
+                ->all(),
             'visits' => $this->history
                 ->map(fn (Booking $booking) => $this->visit($booking))
                 ->values()

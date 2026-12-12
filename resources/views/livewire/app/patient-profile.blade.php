@@ -54,8 +54,34 @@
             </div>
         </div>
 
-        <a class="btn btn-sm" href="{{ route('app.patients') }}">{{ __('app.patients.back') }}</a>
+        <span style="display:flex;gap:0.5rem">
+            @if ($canEdit && ! $editing)
+                <button type="button" class="btn btn-sm" wire:click="startEditing">{{ __('patient.edit.open') }}</button>
+            @endif
+            <a class="btn btn-sm" href="{{ route('app.patients') }}">{{ __('app.patients.back') }}</a>
+        </span>
     </div>
+
+    @if ($editing)
+        <form class="card" style="padding:1rem;margin-bottom:0.85rem" wire:submit="saveDetails" data-patient-edit>
+            <div class="field">
+                <label for="patient-name">{{ __('patient.edit.name') }}</label>
+                <input id="patient-name" type="text" wire:model="name" autocomplete="off">
+                @error('name') <div class="err">{{ $message }}</div> @enderror
+            </div>
+
+            <div class="field">
+                <label for="patient-phone">{{ __('patient.edit.phone') }}</label>
+                <input id="patient-phone" type="text" inputmode="tel" wire:model="phone" dir="ltr" autocomplete="off">
+                @error('phone') <div class="err">{{ $message }}</div> @enderror
+            </div>
+
+            <div style="display:flex;gap:0.5rem">
+                <button type="submit" class="btn btn-sm btn-primary">{{ __('patient.edit.save') }}</button>
+                <button type="button" class="btn btn-sm" wire:click="cancelEditing">{{ __('patient.edit.cancel') }}</button>
+            </div>
+        </form>
+    @endif
 
     <div class="tiles">
         <div class="card tile">
@@ -160,6 +186,49 @@
             @endif
         @endif
     </div>
+
+    {{-- Every change to the name or phone, newest first. Shown only once
+         there is one. --}}
+    @if ($changes->isNotEmpty())
+        <div class="card" style="padding:1rem;margin-bottom:0.85rem" data-detail-changes>
+            <h2 style="font-size:0.85rem;color:var(--muted);margin:0 0 0.75rem">
+                {{ __('patient.changes.title') }}
+            </h2>
+
+            @foreach ($changes as $change)
+                <div class="visit" wire:key="change-{{ $change->id }}">
+                    <span>
+                        @if ($change->new_name !== null)
+                            <div>
+                                <span class="meta">{{ __('patient.changes.name') }}:</span>
+                                <span style="text-decoration:line-through;color:var(--muted)">{{ $change->old_name }}</span>
+                                ←
+                                <strong>{{ $change->new_name }}</strong>
+                            </div>
+                        @endif
+                        @if ($change->new_phone !== null)
+                            <div>
+                                <span class="meta">{{ __('patient.changes.phone') }}:</span>
+                                <span dir="ltr" style="text-decoration:line-through;color:var(--muted)">{{ \App\Support\PhoneNumber::tryParse($change->old_phone)?->national() ?? $change->old_phone }}</span>
+                                ←
+                                <strong dir="ltr">{{ \App\Support\PhoneNumber::tryParse($change->new_phone)?->national() ?? $change->new_phone }}</strong>
+                            </div>
+                        @endif
+                    </span>
+
+                    <span class="meta" style="text-align:end">
+                        {{ $change->created_at->timezone($patient->clinic->timezone)->format('Y-m-d') }}
+                        · {{ $clock($change->created_at->timezone($patient->clinic->timezone)) }}
+                        <br>
+                        {{ $change->source->label() }}
+                        @if ($change->changedBy !== null)
+                            · {{ __('patient.changes.by', ['name' => $change->changedBy->name]) }}
+                        @endif
+                    </span>
+                </div>
+            @endforeach
+        </div>
+    @endif
 
     <div class="card" style="padding:1rem">
         <h2 style="font-size:0.85rem;color:var(--muted);margin:0 0 0.75rem">

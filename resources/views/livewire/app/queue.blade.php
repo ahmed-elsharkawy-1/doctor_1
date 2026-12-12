@@ -85,6 +85,7 @@
             .queue { grid-template-columns: 1fr 1fr; }
             .tally { flex: 1; }
         }
+        .online-switch { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin: 0 0 12px; font-size: 0.9rem; }
     </style>
 
     {{-- The clinic name, the account and sign-out live in the app bar now. --}}
@@ -110,6 +111,32 @@
             {{ __('app.queue.next_day') }}
         </button>
     </div>
+
+    {{-- Closes this day to the public booking page only; the secretary still
+         books it here. --}}
+    @if ($onlineSwitch !== null)
+        <div class="online-switch" data-online-switch>
+            <span>
+                {{ __('booking.online_closed.title') }}:
+                @if ($onlineSwitch['closed'])
+                    <span class="pill pill-off">{{ __('booking.online_closed.closed') }}</span>
+                @else
+                    <span class="pill">{{ __('booking.online_closed.open') }}</span>
+                @endif
+            </span>
+
+            @if ($onlineSwitch['closed'])
+                <button type="button" class="btn btn-sm btn-primary" wire:click="openOnline">
+                    {{ __('booking.online_closed.reopen') }}
+                </button>
+            @else
+                <button type="button" class="btn btn-sm" wire:click="closeOnline"
+                        wire:confirm="{{ __('booking.online_closed.close_confirm') }}">
+                    {{ __('booking.online_closed.close') }}
+                </button>
+            @endif
+        </div>
+    @endif
 
     {{-- "دوري امتى؟" on the phone. Today's queue only, so only on today's
          list; the numbers are the patient's tracking page's own. --}}

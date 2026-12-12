@@ -915,6 +915,49 @@
                         }
                     },
                     "response": []
+                },
+                {
+                    "name": "Close or open a day to website bookings",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/online-closed-days/{date}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "online-closed-days",
+                                "{date}"
+                            ]
+                        },
+                        "description": "`closed: true` takes the day off the public booking page: no slots,\nno waiting list, and a booking request for it is refused with\n`CLINIC_CLOSED_THAT_DAY` (`details.reason: online_closed`).\n`closed: false` puts it straight back.\n\nOnly the website changes. The clinic still books the day, and\nbookings already on it stay. Closing a day twice is harmless; a day\nalready over is refused with `SLOT_OUTSIDE_WINDOW`. Needs the\n`bookings.manage` ability. The calendar shows the state as\n`online_booking_closed` on each day.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"closed\": false\n}\n",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
                 }
             ]
         },
@@ -1622,6 +1665,49 @@
                             ]
                         },
                         "description": "Summary plus every visit, newest first — **cancellations and no-shows\nincluded**, each with its reason. A pattern of them is exactly what the\nsecretary wants to see.\n\nThe phone is **unmasked** here; this screen has a call action."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Correct a patient's name and phone",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/patients/{patient}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "patients",
+                                "{patient}"
+                            ]
+                        },
+                        "description": "Saves both fields. The answer is the whole patient file, the same as\n`GET /patients/{patient}`.\n\nPatients are matched on their phone, so a number that already belongs\nto another patient at this clinic is refused with `DUPLICATE_PHONE`;\n`details` names that patient (`patient_id`, `name`, `code`). The two\nfiles are never merged. The code, the visit history and WhatsApp\nconsent stay with the patient. Each change is kept, old and new,\nwith who made it. Needs the `bookings.manage` ability\n(doctor and secretary).",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"name\": \"منى أحمد\",\n    \"phone\": \"01098765432\"\n}\n",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
                     },
                     "response": []
                 },

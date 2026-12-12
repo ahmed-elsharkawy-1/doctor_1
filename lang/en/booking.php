@@ -223,6 +223,11 @@ return [
         'opens_short' => 'Soon',
         'closed_short' => 'Closed',
         'closed' => 'Clinic closed',
+        // A day the clinic closed to website bookings; it still books it by phone.
+        'online_closed_short' => 'Unavailable',
+        'online_closed_overview' => 'Book with the clinic',
+        'online_closed' => 'Booking on the website is not available on this day. Contact the clinic to book.',
+        'online_closed_day' => 'Booking on the website is not available on this day — pick another day',
         'verify_notice' => 'We will send a confirmation code by :channel before you choose a time, to check the number is right.',
         'start' => 'Book an appointment',
         'nothing_bookable' => 'No visit types are open for online booking right now.',
@@ -302,5 +307,18 @@ return [
         'not_delayable' => 'This booking cannot start a delay — the patient has been seen or is no longer waiting. Pick the first patient still waiting.',
         'not_today' => "Only today's bookings can be delayed.",
         'past_end_of_day' => 'This delay would put some appointments after :time, the end of the clinic day. Choose a shorter delay.',
+    ],
+
+    // Closing a day to website bookings, from the bookings page.
+    'online_closed' => [
+        'title' => 'Website booking for this day',
+        'open' => 'Open',
+        'closed' => 'Closed — clinic bookings only',
+        'close' => 'Close website booking',
+        'reopen' => 'Open website booking',
+        'close_confirm' => 'Close this day to website bookings? Existing bookings stay, and you can still book it here.',
+        'closed_ok' => 'Website booking closed for this day',
+        'opened_ok' => 'Website booking open again for this day',
+        'past_day' => 'This day is over',
     ],
 ];
