@@ -101,7 +101,8 @@ class ClinicDayServiceTest extends TestCase
         $this->assertSame(ClinicDayAction::EXTRA_DAY_ADDED, $change->action);
         $this->assertSame(ClinicDayChangeSource::ADMIN, $change->source);
         $this->assertSame($this->admin->id, $change->changed_by);
-        $this->assertSame([['start_time' => '17:00', 'end_time' => '20:00']], $change->details['periods']);
+        // Equal, not same: MySQL's JSON column hands the keys back in its own order.
+        $this->assertEquals([['start_time' => '17:00', 'end_time' => '20:00']], $change->details['periods']);
     }
 
     public function test_the_calendar_shows_an_extra_day_open(): void
