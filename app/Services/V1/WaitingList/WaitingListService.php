@@ -5,7 +5,6 @@ namespace App\Services\V1\WaitingList;
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
-use App\Enums\DayOfWeek;
 use App\Enums\WaitingListStatus;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
@@ -157,7 +156,7 @@ class WaitingListService
             return null;
         }
 
-        $schedule = $clinic->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = $clinic->scheduleOn($date);
 
         if ($schedule === null || ! $schedule->is_open) {
             return null;

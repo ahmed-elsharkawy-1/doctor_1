@@ -6,7 +6,6 @@ use App\DTOs\V1\Booking\BookingData;
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingConfirmVersion;
 use App\Enums\BookingSource;
-use App\Enums\DayOfWeek;
 use App\Enums\OnlineBookingBlockReason;
 use App\Exceptions\ApiException;
 use App\Exceptions\BookingConfirmVersionChanged;
@@ -121,7 +120,7 @@ class PatientBookingService
             return [];
         }
 
-        $schedule = $clinic->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = $clinic->scheduleOn($date);
         $periods = $schedule?->periods ?? collect();
 
         // No periods on record: one range across everything that is free.
@@ -360,7 +359,7 @@ class PatientBookingService
      */
     private function workingHours(Clinic $clinic, Carbon $date): array
     {
-        $periods = $clinic->scheduleFor(DayOfWeek::fromDate($date))?->periods ?? collect();
+        $periods = $clinic->scheduleOn($date)?->periods ?? collect();
 
         return $periods
             ->map(static function ($period) use ($clinic, $date): array {
@@ -495,7 +494,7 @@ class PatientBookingService
     public function slotGroups(Clinic $clinic, DayAvailability $availability): array
     {
         $date = $availability->date;
-        $schedule = $clinic->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = $clinic->scheduleOn($date);
 
         $periods = [];
 

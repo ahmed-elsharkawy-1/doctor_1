@@ -2,7 +2,6 @@
 
 namespace App\Services\V1\Booking;
 
-use App\Enums\DayOfWeek;
 use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\ClinicSchedulePeriod;
@@ -48,7 +47,7 @@ class SlotAvailabilityService
             return DayAvailability::closed($date, $visitType, ClosedReason::HOLIDAY);
         }
 
-        $schedule = $clinic->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = $clinic->scheduleOn($date);
 
         if ($schedule === null || ! $schedule->is_open) {
             return DayAvailability::closed($date, $visitType, ClosedReason::WEEKLY_CLOSED);
@@ -109,7 +108,7 @@ class SlotAvailabilityService
         $day = Carbon::parse($date, $clinic->timezone)->startOfDay();
         $time = substr($time, 0, 5);
 
-        $overnight = $clinic->scheduleFor(DayOfWeek::fromDate($day))?->overnightPeriod();
+        $overnight = $clinic->scheduleOn($day)?->overnightPeriod();
         $startsOn = $overnight !== null && $time < $overnight->endTime() ? $day->copy()->addDay() : $day;
 
         return Carbon::parse($startsOn->toDateString().' '.$time, $clinic->timezone);
