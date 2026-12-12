@@ -31,6 +31,8 @@ enum ApiErrorCode: string
     case HOLIDAY_ALREADY_EXISTS = 'HOLIDAY_ALREADY_EXISTS';
     case HOLIDAY_NOT_FOUND = 'HOLIDAY_NOT_FOUND';
     case HOLIDAY_HAS_BOOKINGS = 'HOLIDAY_HAS_BOOKINGS';
+    // The admin's «أيام العيادة»: the date is already in the state asked for.
+    case CLINIC_DAY_NO_CHANGE = 'CLINIC_DAY_NO_CHANGE';
 
     // Bookings & queue (Phases 2-3)
     case BOOKING_NOT_FOUND = 'BOOKING_NOT_FOUND';

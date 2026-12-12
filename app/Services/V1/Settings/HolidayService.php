@@ -4,14 +4,20 @@ namespace App\Services\V1\Settings;
 
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingStatus;
+use App\Enums\ClinicDayAction;
+use App\Enums\ClinicDayChangeSource;
 use App\Exceptions\ApiException;
 use App\Models\Clinic;
 use App\Models\ClinicHoliday;
+use App\Models\User;
+use App\Services\V1\Clinic\ClinicDayLog;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class HolidayService
 {
+    public function __construct(private readonly ClinicDayLog $log) {}
+
     /**
      * Upcoming holidays only by default — past ones are noise on the settings
      * screen, but stay in the table so historical days still read correctly.
@@ -33,7 +39,7 @@ class HolidayService
      * @throws ApiException when the date is already a holiday, or has bookings
      *                      and `force` was not passed
      */
-    public function create(Clinic $clinic, string $date, ?string $note, bool $force = false): ClinicHoliday
+    public function create(Clinic $clinic, string $date, ?string $note, bool $force = false, ?User $by = null, ?ClinicDayChangeSource $source = null): ClinicHoliday
     {
         $date = Carbon::parse($date)->toDateString();
 
@@ -62,13 +68,20 @@ class HolidayService
             );
         }
 
-        return $clinic->holidays()->create([
+        $holiday = $clinic->holidays()->create([
             'date' => $date,
             'note' => $note,
         ]);
+
+        $this->log->record($clinic, $date, ClinicDayAction::HOLIDAY_ADDED, $by, $source, array_filter([
+            'note' => $note,
+            'bookings_count' => $bookings ?: null,
+        ]));
+
+        return $holiday;
     }
 
-    public function delete(Clinic $clinic, int $holidayId): void
+    public function delete(Clinic $clinic, int $holidayId, ?User $by = null, ?ClinicDayChangeSource $source = null): void
     {
         $holiday = $clinic->holidays()->whereKey($holidayId)->first();
 
@@ -81,6 +94,8 @@ class HolidayService
         }
 
         $holiday->delete();
+
+        $this->log->record($clinic, $holiday->date->toDateString(), ClinicDayAction::HOLIDAY_REMOVED, $by, $source);
     }
 
     private function today(Clinic $clinic): Carbon

@@ -187,7 +187,7 @@ class Clinic extends Model
         $date = $day->toDateString();
         $set = Carbon::parse($date.' '.$this->reminderTime(), $this->timezone);
 
-        $schedule = $this->scheduleFor(DayOfWeek::fromDate($day));
+        $schedule = $this->scheduleOn($day);
         $first = $schedule?->is_open ? $schedule->periods->first() : null;
 
         if ($first === null) {
@@ -359,6 +359,18 @@ class Clinic extends Model
         return $this->hasMany(ClinicHoliday::class)->orderBy('date');
     }
 
+    /** @return HasMany<ClinicExtraDay, $this> */
+    public function extraDays(): HasMany
+    {
+        return $this->hasMany(ClinicExtraDay::class)->orderBy('date');
+    }
+
+    /** @return HasMany<ClinicDayChange, $this> */
+    public function dayChanges(): HasMany
+    {
+        return $this->hasMany(ClinicDayChange::class)->orderByDesc('id');
+    }
+
     /** @return HasMany<ClinicOnlineClosedDay, $this> */
     public function onlineClosedDays(): HasMany
     {
@@ -427,6 +439,21 @@ class Clinic extends Model
     }
 
     /**
+     * The hours on one date: an extra day opened for it when there is one,
+     * otherwise its weekday's. Holidays are not looked at here; whoever asks
+     * checks them, as for a weekday.
+     */
+    public function scheduleOn(Carbon|string $date): ?ClinicSchedule
+    {
+        $day = $date instanceof Carbon ? $date->toDateString() : Carbon::parse($date)->toDateString();
+
+        $extra = $this->extraDays()->whereDate('date', $day)->first();
+
+        return $extra?->asSchedule()
+            ?? $this->scheduleFor(DayOfWeek::fromDate(Carbon::parse($day)));
+    }
+
+    /**
      * The clinic day it is now, at midnight in the clinic's timezone.
      *
      * Usually the calendar date. But while last night's overnight period is
@@ -445,7 +472,7 @@ class Clinic extends Model
         $today = Carbon::parse($now->toDateString(), $this->timezone);
         $yesterday = Carbon::parse($now->copy()->subDay()->toDateString(), $this->timezone);
 
-        $overnight = $this->scheduleFor(DayOfWeek::fromDate($yesterday))?->overnightPeriod();
+        $overnight = $this->scheduleOn($yesterday)?->overnightPeriod();
 
         if ($overnight !== null && $now->format('H:i') < $overnight->endTime()) {
             $wasHoliday = $this->holidays()->whereDate('date', $yesterday->toDateString())->exists();

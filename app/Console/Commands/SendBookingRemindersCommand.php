@@ -4,7 +4,6 @@ namespace App\Console\Commands;
 
 use App\Enums\BookingKind;
 use App\Enums\BookingStatus;
-use App\Enums\DayOfWeek;
 use App\Models\Booking;
 use App\Models\Clinic;
 use App\Models\OutboundMessage;
@@ -98,7 +97,7 @@ class SendBookingRemindersCommand extends ClinicReminderCommand
         $calls = $clinic->bookings()->onDate($day)->whereNotNull('called_in_at');
 
         $date = Carbon::parse($day, $clinic->timezone);
-        $schedule = $clinic->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = $clinic->scheduleOn($date);
         $first = $schedule?->is_open ? $schedule->periods->first() : null;
 
         if ($first !== null) {

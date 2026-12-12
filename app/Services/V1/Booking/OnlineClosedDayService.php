@@ -4,11 +4,14 @@ namespace App\Services\V1\Booking;
 
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingSource;
+use App\Enums\ClinicDayAction;
+use App\Enums\ClinicDayChangeSource;
 use App\Exceptions\ApiException;
 use App\Models\Clinic;
 use App\Models\ClinicOnlineClosedDay;
 use App\Models\SlotHold;
 use App\Models\User;
+use App\Services\V1\Clinic\ClinicDayLog;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -23,18 +26,21 @@ use Illuminate\Support\Collection;
  */
 class OnlineClosedDayService
 {
-    public function __construct(private readonly ClinicDayLock $lock) {}
+    public function __construct(
+        private readonly ClinicDayLock $lock,
+        private readonly ClinicDayLog $log,
+    ) {}
 
     /**
      * Under the clinic-day lock that website holds and bookings re-check this
      * inside, so a patient part-way through cannot slip a booking or a hold
      * in alongside the close.
      */
-    public function close(Clinic $clinic, string $date, ?User $by = null): ClinicOnlineClosedDay
+    public function close(Clinic $clinic, string $date, ?User $by = null, ?ClinicDayChangeSource $source = null): ClinicOnlineClosedDay
     {
         $day = $this->assertNotPast($clinic, $date);
 
-        return $this->lock->claim($clinic, Carbon::parse($day, $clinic->timezone)->startOfDay(), function () use ($clinic, $day, $by): ClinicOnlineClosedDay {
+        return $this->lock->claim($clinic, Carbon::parse($day, $clinic->timezone)->startOfDay(), function () use ($clinic, $day, $by, $source): ClinicOnlineClosedDay {
             // Matched with whereDate: a date column reads back with a time on
             // some drivers, so an exact match would miss it.
             $closed = $clinic->onlineClosedDays()->whereDate('date', $day)->first();
@@ -42,6 +48,7 @@ class OnlineClosedDayService
             if ($closed === null) {
                 try {
                     $closed = $clinic->onlineClosedDays()->create(['date' => $day, 'closed_by' => $by?->id]);
+                    $this->log->record($clinic, $day, ClinicDayAction::ONLINE_CLOSED, $by, $source);
                 } catch (UniqueConstraintViolationException) {
                     // The app retrying: closed by the other request.
                     $closed = $clinic->onlineClosedDays()->whereDate('date', $day)->firstOrFail();
@@ -61,9 +68,14 @@ class OnlineClosedDayService
         });
     }
 
-    public function open(Clinic $clinic, string $date): void
+    public function open(Clinic $clinic, string $date, ?User $by = null, ?ClinicDayChangeSource $source = null): void
     {
-        $clinic->onlineClosedDays()->whereDate('date', $this->day($clinic, $date))->delete();
+        $day = $this->day($clinic, $date);
+
+        // Logged only when a row went: opening an open day changes nothing.
+        if ($clinic->onlineClosedDays()->whereDate('date', $day)->delete() > 0) {
+            $this->log->record($clinic, $day, ClinicDayAction::ONLINE_OPENED, $by, $source);
+        }
     }
 
     public function isClosed(Clinic $clinic, string $date): bool
