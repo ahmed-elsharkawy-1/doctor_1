@@ -70,6 +70,11 @@ class ClinicsTable
             ])
             ->recordActions([
                 EditAction::make(),
+                Action::make('days')
+                    ->label(__('clinic_days.short'))
+                    ->icon('heroicon-o-calendar-days')
+                    ->color('gray')
+                    ->url(fn (Clinic $record): string => ClinicResource::getUrl('days', ['record' => $record])),
                 Action::make('qrPoster')
                     ->label(__('filament.qr_poster.short'))
                     ->icon('heroicon-o-qr-code')

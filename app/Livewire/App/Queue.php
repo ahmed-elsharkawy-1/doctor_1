@@ -4,7 +4,6 @@ namespace App\Livewire\App;
 
 use App\Enums\BookingStatus;
 use App\Enums\CancelReason;
-use App\Enums\DayOfWeek;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Services\V1\Booking\BookingService;
@@ -265,7 +264,7 @@ class Queue extends ClinicComponent
         $date = $day->toDateString();
 
         if (! app(PatientBookingService::class)->isWithinPatientWindow($clinic, $date)
-            || ! ($clinic->scheduleFor(DayOfWeek::fromDate($day))?->is_open ?? false)
+            || ! ($clinic->scheduleOn($day)?->is_open ?? false)
             || $clinic->holidays()->whereDate('date', $date)->exists()) {
             return null;
         }

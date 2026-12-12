@@ -403,6 +403,18 @@ class Clinic extends Model
         return $this->hasMany(ClinicHoliday::class)->orderBy('date');
     }
 
+    /** @return HasMany<ClinicExtraDay, $this> */
+    public function extraDays(): HasMany
+    {
+        return $this->hasMany(ClinicExtraDay::class)->orderBy('date');
+    }
+
+    /** @return HasMany<ClinicDayChange, $this> */
+    public function dayChanges(): HasMany
+    {
+        return $this->hasMany(ClinicDayChange::class)->orderByDesc('id');
+    }
+
     /** @return HasMany<ClinicOnlineClosedDay, $this> */
     public function onlineClosedDays(): HasMany
     {
@@ -475,7 +487,7 @@ class Clinic extends Model
         $earliest = null;
 
         foreach ($this->branches()->active()->get() as $branch) {
-            $schedule = $branch->scheduleFor(DayOfWeek::fromDate($date));
+            $schedule = $branch->scheduleOn($date);
             $first = $schedule?->is_open ? $schedule->periods->first() : null;
 
             if ($first === null || $branch->isClosedOn($date)) {
@@ -504,6 +516,15 @@ class Clinic extends Model
      * The branch every clinic was given, where its week and address have
      * always lived.
      */
+    /**
+     * The first branch's hours on one date — see Branch::scheduleOn(). As
+     * scheduleFor(), for code that does not yet ask per branch.
+     */
+    public function scheduleOn(Carbon|string $date): ?ClinicSchedule
+    {
+        return $this->firstBranch()?->scheduleOn($date);
+    }
+
     public function firstBranch(): ?Branch
     {
         $id = $this->firstBranchId();

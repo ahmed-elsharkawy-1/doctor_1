@@ -3,7 +3,6 @@
 namespace App\Services\V1\Booking;
 
 use App\Enums\ApiErrorCode;
-use App\Enums\DayOfWeek;
 use App\Exceptions\ApiException;
 use App\Models\Booking;
 use App\Models\Branch;
@@ -63,7 +62,7 @@ class SlotAvailabilityService
             return DayAvailability::closed($date, $visitType, ClosedReason::HOLIDAY);
         }
 
-        $schedule = $branch->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = $branch->scheduleOn($date);
 
         if ($schedule === null || ! $schedule->is_open) {
             return DayAvailability::closed($date, $visitType, ClosedReason::WEEKLY_CLOSED);
@@ -143,7 +142,7 @@ class SlotAvailabilityService
         $day = Carbon::parse($date, $clinic->timezone)->startOfDay();
         $time = substr($time, 0, 5);
 
-        $overnight = $this->branch($clinic, $branch)->scheduleFor(DayOfWeek::fromDate($day))?->overnightPeriod();
+        $overnight = $this->branch($clinic, $branch)->scheduleOn($day)?->overnightPeriod();
         $startsOn = $overnight !== null && $time < $overnight->endTime() ? $day->copy()->addDay() : $day;
 
         return Carbon::parse($startsOn->toDateString().' '.$time, $clinic->timezone);

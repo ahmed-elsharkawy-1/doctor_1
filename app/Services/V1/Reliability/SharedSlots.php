@@ -4,7 +4,6 @@ namespace App\Services\V1\Reliability;
 
 use App\Enums\BookingKind;
 use App\Enums\BookingStatus;
-use App\Enums\DayOfWeek;
 use App\Enums\PatientClass;
 use App\Models\Booking;
 use App\Models\Branch;
@@ -254,7 +253,7 @@ final class SharedSlots
      */
     private function periods(Clinic $clinic, Carbon $date, Branch $branch): array
     {
-        $schedule = $branch->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = $branch->scheduleOn($date);
 
         if ($schedule === null || ! $schedule->is_open) {
             return [];

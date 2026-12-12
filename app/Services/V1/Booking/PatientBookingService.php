@@ -6,7 +6,6 @@ use App\DTOs\V1\Booking\BookingData;
 use App\Enums\ApiErrorCode;
 use App\Enums\BookingConfirmVersion;
 use App\Enums\BookingSource;
-use App\Enums\DayOfWeek;
 use App\Enums\OnlineBookingBlockReason;
 use App\Enums\OtpChannel;
 use App\Exceptions\ApiException;
@@ -128,7 +127,7 @@ class PatientBookingService
             return [];
         }
 
-        $schedule = ($branch ?? $clinic->firstBranch())->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = ($branch ?? $clinic->firstBranch())->scheduleOn($date);
         $periods = $schedule?->periods ?? collect();
 
         // No periods on record: one range across everything that is free.
@@ -399,7 +398,7 @@ class PatientBookingService
     private function workingHours(Clinic $clinic, Carbon $date, ?Branch $branch = null): array
     {
         // ELA-18: the branch's own week, like freeRanges().
-        $schedule = ($branch ?? $clinic->firstBranch())->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = ($branch ?? $clinic->firstBranch())->scheduleOn($date);
         $periods = $schedule?->periods ?? collect();
 
         return $periods
@@ -601,7 +600,7 @@ class PatientBookingService
     public function slotGroups(Clinic $clinic, DayAvailability $availability, ?Branch $branch = null): array
     {
         $date = $availability->date;
-        $schedule = ($branch ?? $clinic->firstBranch())->scheduleFor(DayOfWeek::fromDate($date));
+        $schedule = ($branch ?? $clinic->firstBranch())->scheduleOn($date);
 
         $periods = [];
 
