@@ -263,13 +263,17 @@ class Queue extends ClinicComponent
         $day = $this->safeDate($this->date);
         $date = $day->toDateString();
 
+        // The branch on screen: its own hours and holidays, as the switch
+        // changes that branch only.
+        $branch = $this->branch();
+
         if (! app(PatientBookingService::class)->isWithinPatientWindow($clinic, $date)
-            || ! ($clinic->scheduleOn($day)?->is_open ?? false)
-            || $clinic->holidays()->whereDate('date', $date)->exists()) {
+            || ! ($branch->scheduleOn($day)?->is_open ?? false)
+            || $branch->isClosedOn($date)) {
             return null;
         }
 
-        return ['closed' => app(OnlineClosedDayService::class)->isClosed($clinic, $date, $this->branch())];
+        return ['closed' => app(OnlineClosedDayService::class)->isClosed($clinic, $date, $branch)];
     }
 
     /**

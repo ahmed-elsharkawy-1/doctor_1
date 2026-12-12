@@ -5,6 +5,7 @@ namespace Tests\Feature\ClinicDays;
 use App\Enums\ClinicDayAction;
 use App\Enums\DayOfWeek;
 use App\Filament\Admin\Resources\Clinics\Pages\ManageClinicDays;
+use App\Livewire\App\Queue;
 use App\Models\Branch;
 use App\Models\ClinicDayChange;
 use App\Models\ClinicHoliday;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Services\V1\Booking\OnlineClosedDayService;
 use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Booking\SlotAvailabilityService;
+use App\Services\V1\Branches\ActiveBranch;
 use App\Services\V1\Clinic\ClinicDayService;
 use App\Services\V1\Settings\HolidayService;
 use Filament\Facades\Filament;
@@ -196,6 +198,38 @@ class ClinicDayBranchesTest extends TestCase
 
         $this->assertTrue($calendar($this->gedeila));
         $this->assertFalse($calendar($this->tura));
+    }
+
+    public function test_the_queue_switch_follows_the_branch_on_screen(): void
+    {
+        $this->clinic->update(['self_booking_enabled' => true, 'patient_booking_window_days' => 7]);
+
+        // Only the second branch works on Saturdays, and only the first one
+        // is on holiday on Sunday.
+        $saturday = $this->gedeila->schedules()->updateOrCreate(
+            ['day_of_week' => DayOfWeek::SATURDAY->value],
+            ['clinic_id' => $this->clinic->id, 'is_open' => true],
+        );
+        $saturday->periods()->create(['start_time' => '17:00', 'end_time' => '21:00']);
+        app(HolidayService::class)->create($this->clinic, self::WORK_DAY, null, branchIds: [$this->tura->id], actor: $this->owner);
+
+        $this->actingAs($this->owner);
+        $queue = fn (Branch $branch, string $date) => Livewire::withQueryParams(['date' => $date])
+            ->test(Queue::class)
+            ->set('date', $date);
+
+        session([ActiveBranch::SESSION_KEY => $this->gedeila->id]);
+        $queue($this->gedeila, self::OFF_DAY)->assertSeeHtml('data-online-switch')
+            ->call('closeOnline');
+        $queue($this->gedeila, self::WORK_DAY)->assertSeeHtml('data-online-switch');
+
+        session([ActiveBranch::SESSION_KEY => $this->tura->id]);
+        $queue($this->tura, self::OFF_DAY)->assertDontSeeHtml('data-online-switch');
+        $queue($this->tura, self::WORK_DAY)->assertDontSeeHtml('data-online-switch');
+
+        // The switch closed the branch on screen only.
+        $this->assertTrue(app(OnlineClosedDayService::class)->isClosed($this->clinic, self::OFF_DAY, $this->gedeila));
+        $this->assertFalse(app(OnlineClosedDayService::class)->isClosed($this->clinic, self::OFF_DAY, $this->tura));
     }
 
     public function test_closing_with_no_branch_closes_every_branch(): void
