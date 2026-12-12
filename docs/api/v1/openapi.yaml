@@ -1567,11 +1567,12 @@ paths:
         `CLINIC_CLOSED_THAT_DAY` (`details.reason: online_closed`).
         `closed: false` puts it straight back.
 
-        Only the website changes. The clinic still books the day, and
-        bookings already on it stay. Closing a day twice is harmless; a day
-        already over is refused with `SLOT_OUTSIDE_WINDOW`. Needs the
-        `bookings.manage` ability. The calendar shows the state as
-        `online_booking_closed` on each day.
+        Only the website changes, and only at the branch the call acts on
+        (`X-Branch-Id`); other branches keep their own state. The clinic
+        still books the day, and bookings already on it stay. Closing a day
+        twice is harmless; a day already over is refused with
+        `SLOT_OUTSIDE_WINDOW`. Needs the `bookings.manage` ability. The
+        calendar shows the state as `online_booking_closed` on each day.
       operationId: updateOnlineClosedDay
       requestBody:
         required: true
@@ -1596,6 +1597,7 @@ paths:
                         type: object
                         properties:
                           date: { type: string, format: date }
+                          branch_id: { type: integer }
                           online_booking_closed: { type: boolean }
         "409":
           description: "`SLOT_OUTSIDE_WINDOW` (a day already over)"

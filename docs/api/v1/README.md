@@ -452,10 +452,12 @@ Dense day strip plus sparse date-keyed booking cards. `status=` filters cards on
 - `is_open` is already false on a holiday — check `is_holiday` only to show
   "إجازة" rather than a date.
 - `online_booking_closed: true` means the clinic closed the day to the public
-  booking page. `is_open` stays true because the clinic still books it. Show
-  the switch on the day: `PUT /online-closed-days/{date}` with
-  `{ "closed": true }` closes it and `{ "closed": false }` opens it again. A
-  day already over is refused with `SLOT_OUTSIDE_WINDOW`.
+  booking page **at this branch**. `is_open` stays true because the clinic
+  still books it. Show the switch on the day: `PUT /online-closed-days/{date}`
+  with `{ "closed": true }` closes it and `{ "closed": false }` opens it
+  again, at the branch the call acts on (`X-Branch-Id`, as for the calendar).
+  Other branches keep their own state. A day already over is refused with
+  `SLOT_OUTSIDE_WINDOW`.
 - Booking cards are sorted in the order the doctor calls: `with_doctor`
   first; then the line — emergencies that have arrived (by arrival time),
   emergencies still on the way, then every normal booking **by appointment

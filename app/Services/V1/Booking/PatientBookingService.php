@@ -223,6 +223,7 @@ class PatientBookingService
             $clinic,
             $days[0]['date']->toDateString(),
             end($days)['date']->toDateString(),
+            $branch,
         );
 
         return array_map(static function (array $day, int $offset) use ($closed, $window): array {
@@ -330,7 +331,7 @@ class PatientBookingService
         ?Branch $branch = null,
     ): ?DayAvailability {
         if (! $this->isWithinPatientWindow($clinic, $date)
-            || $this->onlineClosedDays->isClosed($clinic, $date)) {
+            || $this->onlineClosedDays->isClosed($clinic, $date, $branch)) {
             return null;
         }
 
@@ -972,7 +973,7 @@ class PatientBookingService
         $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
-        $this->onlineClosedDays->assertOpen($clinic, $date);
+        $this->onlineClosedDays->assertOpen($clinic, $date, $branch);
 
         return $this->holds->hold(
             $clinic,
@@ -1033,7 +1034,7 @@ class PatientBookingService
         $phone = $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
-        $this->onlineClosedDays->assertOpen($clinic, $date);
+        $this->onlineClosedDays->assertOpen($clinic, $date, $branch);
         $this->assertSelfBookable($clinic, $visitTypeId);
 
         // The verified number and the choice made on it are the identity; a
@@ -1127,7 +1128,7 @@ class PatientBookingService
 
         if (! $branch->offersWaitingList()
             || ! $this->isWithinPatientWindow($clinic, $date)
-            || $this->onlineClosedDays->isClosed($clinic, $date)
+            || $this->onlineClosedDays->isClosed($clinic, $date, $branch)
             || ! $this->waitingList->isJoinable($clinic, $date, $branch)) {
             return null;
         }
@@ -1156,7 +1157,7 @@ class PatientBookingService
         $phone = $this->assertVerified($clinic);
         $this->assertNotBlocked($clinic);
         $this->assertWithinPatientWindow($clinic, $date);
-        $this->onlineClosedDays->assertOpen($clinic, $date);
+        $this->onlineClosedDays->assertOpen($clinic, $date, $branch);
         $visitType = $this->assertSelfBookable($clinic, $visitTypeId);
 
         // As in confirm(): held back, or one visit still to come, refuses the

@@ -27,7 +27,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * One clinic's days, for the super admin: pick a date and a branch, see
- * whether the branch works and the clinic takes website bookings on it,
+ * whether the branch works and takes website bookings that day,
  * change either, and read every change made to the clinic's days — here or
  * by the clinic itself.
  *
@@ -154,7 +154,7 @@ class ManageClinicDays extends Page implements HasTable
             ->modalDescription(fn (): string => __('clinic_days.actions.close_online_confirm', ['date' => $this->readableDate()]))
             ->visible(fn (): bool => ! $this->state()['is_past'] && $this->state()['works'] && ! $this->state()['online_closed'])
             ->action(fn () => $this->run(
-                fn (ClinicDayService $days) => $days->closeOnline($this->clinic(), $this->date, $this->admin()),
+                fn (ClinicDayService $days) => $days->closeOnline($this->clinic(), $this->date, $this->admin(), $this->branch()),
             ));
     }
 
@@ -167,7 +167,7 @@ class ManageClinicDays extends Page implements HasTable
             ->requiresConfirmation()
             ->visible(fn (): bool => ! $this->state()['is_past'] && $this->state()['online_closed'])
             ->action(fn () => $this->run(
-                fn (ClinicDayService $days) => $days->openOnline($this->clinic(), $this->date, $this->admin()),
+                fn (ClinicDayService $days) => $days->openOnline($this->clinic(), $this->date, $this->admin(), $this->branch()),
             ));
     }
 

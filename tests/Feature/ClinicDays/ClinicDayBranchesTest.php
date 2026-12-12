@@ -9,12 +9,15 @@ use App\Models\Branch;
 use App\Models\ClinicDayChange;
 use App\Models\ClinicHoliday;
 use App\Models\User;
+use App\Services\V1\Booking\OnlineClosedDayService;
+use App\Services\V1\Booking\PatientBookingService;
 use App\Services\V1\Booking\SlotAvailabilityService;
 use App\Services\V1\Clinic\ClinicDayService;
 use App\Services\V1\Settings\HolidayService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Laravel\Sanctum\Sanctum;
 use Livewire\Livewire;
 use Tests\Concerns\InteractsWithClinic;
 use Tests\TestCase;
@@ -154,6 +157,54 @@ class ClinicDayBranchesTest extends TestCase
             ->assertSee('عيادة جديلة');
 
         $this->assertSame($this->gedeila->id, ClinicHoliday::query()->sole()->branch_id);
+    }
+
+    public function test_website_booking_closes_at_one_branch_only(): void
+    {
+        $this->clinic->update(['self_booking_enabled' => true, 'patient_booking_window_days' => 7]);
+        $visitType = $this->clinic->visitTypes()->firstOrFail();
+        $patientPage = app(PatientBookingService::class);
+
+        $this->days()->closeOnline($this->clinic, self::WORK_DAY, $this->admin, $this->gedeila);
+
+        $this->assertTrue($this->days()->state($this->clinic, self::WORK_DAY, $this->gedeila)['online_closed']);
+        $this->assertFalse($this->days()->state($this->clinic, self::WORK_DAY, $this->tura)['online_closed']);
+        $this->assertNull($patientPage->availability($this->clinic, $visitType, self::WORK_DAY, branch: $this->gedeila));
+        $this->assertNotNull($patientPage->availability($this->clinic, $visitType, self::WORK_DAY, branch: $this->tura));
+
+        $change = ClinicDayChange::sole();
+        $this->assertSame(ClinicDayAction::ONLINE_CLOSED, $change->action);
+        $this->assertSame($this->gedeila->id, $change->branch_id);
+
+        $this->days()->openOnline($this->clinic, self::WORK_DAY, $this->admin, $this->gedeila);
+        $this->assertFalse($this->days()->state($this->clinic, self::WORK_DAY, $this->gedeila)['online_closed']);
+    }
+
+    public function test_the_api_closes_website_booking_at_the_branch_of_the_call(): void
+    {
+        Sanctum::actingAs($this->owner);
+
+        $this->withHeader('X-Branch-Id', (string) $this->gedeila->id)
+            ->putJson(route('api.v1.online-closed-days.update', ['date' => self::WORK_DAY]), ['closed' => true])
+            ->assertOk()
+            ->assertJsonPath('data.branch_id', $this->gedeila->id);
+
+        $calendar = fn (Branch $branch) => collect($this->withHeader('X-Branch-Id', (string) $branch->id)
+            ->getJson(route('api.v1.bookings.calendar', ['from' => self::WORK_DAY, 'to' => self::WORK_DAY]))
+            ->assertOk()
+            ->json('data.days'))->first()['online_booking_closed'];
+
+        $this->assertTrue($calendar($this->gedeila));
+        $this->assertFalse($calendar($this->tura));
+    }
+
+    public function test_closing_with_no_branch_closes_every_branch(): void
+    {
+        app(OnlineClosedDayService::class)->close($this->clinic, self::WORK_DAY, $this->owner);
+
+        $this->assertTrue(app(OnlineClosedDayService::class)->isClosed($this->clinic, self::WORK_DAY, $this->tura));
+        $this->assertTrue(app(OnlineClosedDayService::class)->isClosed($this->clinic, self::WORK_DAY, $this->gedeila));
+        $this->assertSame(2, ClinicDayChange::query()->where('action', ClinicDayAction::ONLINE_CLOSED)->count());
     }
 
     public function test_another_clinics_branch_is_never_used(): void

@@ -23,13 +23,13 @@ use Illuminate\Support\Facades\DB;
 /**
  * One date of one branch, as the super admin's «أيام العيادة» page sees it:
  * whether the branch works, whether patients can book the clinic on the
- * website, and the switches that change both.
+ * website at it, and the switches that change both.
  *
  * Closing a working day makes it a holiday for that branch; closing an extra
  * day removes it. Opening removes the holidays that close the branch that
  * date — one for every branch stays for the others — and a day the branch is
  * normally off gets an extra day with the hours given. Bookings on the date
- * are never touched. The online switch is the clinic's, for every branch.
+ * are never touched.
  * Every change goes to ClinicDayLog.
  */
 class ClinicDayService
@@ -79,7 +79,7 @@ class ClinicDayService
             'hours' => $schedule?->is_open
                 ? $schedule->periods->map(static fn (ClinicSchedulePeriod $period): string => $period->readableRange())->implode('، ')
                 : null,
-            'online_closed' => $this->onlineClosedDays->isClosed($clinic, $day),
+            'online_closed' => $this->onlineClosedDays->isClosed($clinic, $day, $branch),
             'bookings_count' => $this->bookingsCount($branch, $day),
         ];
     }
@@ -158,28 +158,28 @@ class ClinicDayService
         });
     }
 
-    public function closeOnline(Clinic $clinic, string $date, ?User $by = null): void
+    public function closeOnline(Clinic $clinic, string $date, ?User $by = null, ?Branch $branch = null): void
     {
-        $state = $this->state($clinic, $date);
+        $state = $this->state($clinic, $date, $branch);
         $this->assertNotPast($state);
 
         if ($state['online_closed']) {
             throw $this->noChange(__('clinic_days.errors.online_already_closed'));
         }
 
-        $this->onlineClosedDays->close($clinic, $state['date'], $by, ClinicDayChangeSource::ADMIN);
+        $this->onlineClosedDays->close($clinic, $state['date'], $by, ClinicDayChangeSource::ADMIN, $state['branch']);
     }
 
-    public function openOnline(Clinic $clinic, string $date, ?User $by = null): void
+    public function openOnline(Clinic $clinic, string $date, ?User $by = null, ?Branch $branch = null): void
     {
-        $state = $this->state($clinic, $date);
+        $state = $this->state($clinic, $date, $branch);
         $this->assertNotPast($state);
 
         if (! $state['online_closed']) {
             throw $this->noChange(__('clinic_days.errors.online_already_open'));
         }
 
-        $this->onlineClosedDays->open($clinic, $state['date'], $by, ClinicDayChangeSource::ADMIN);
+        $this->onlineClosedDays->open($clinic, $state['date'], $by, ClinicDayChangeSource::ADMIN, $state['branch']);
     }
 
     /**

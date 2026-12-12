@@ -67,7 +67,7 @@ class BookingService
             // Asked again under the lock: the secretary may have closed the day
             // to the website since the public page checked.
             if ($data->source === BookingSource::PATIENT_WEB) {
-                $this->onlineClosedDays->assertOpen($clinic, $data->date);
+                $this->onlineClosedDays->assertOpen($clinic, $data->date, $branch);
             }
 
             $slot = null;

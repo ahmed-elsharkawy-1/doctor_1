@@ -225,7 +225,7 @@ class Queue extends ClinicComponent
         $this->requireAbility('bookings.manage');
 
         $this->run(
-            fn () => app(OnlineClosedDayService::class)->close($this->clinic(), $this->safeDate($this->date)->toDateString(), auth()->user()),
+            fn () => app(OnlineClosedDayService::class)->close($this->clinic(), $this->safeDate($this->date)->toDateString(), auth()->user(), branch: $this->branch()),
             __('booking.online_closed.closed_ok'),
         );
     }
@@ -235,7 +235,7 @@ class Queue extends ClinicComponent
         $this->requireAbility('bookings.manage');
 
         $this->run(
-            fn () => app(OnlineClosedDayService::class)->open($this->clinic(), $this->safeDate($this->date)->toDateString()),
+            fn () => app(OnlineClosedDayService::class)->open($this->clinic(), $this->safeDate($this->date)->toDateString(), auth()->user(), branch: $this->branch()),
             __('booking.online_closed.opened_ok'),
         );
     }
@@ -269,7 +269,7 @@ class Queue extends ClinicComponent
             return null;
         }
 
-        return ['closed' => app(OnlineClosedDayService::class)->isClosed($clinic, $date)];
+        return ['closed' => app(OnlineClosedDayService::class)->isClosed($clinic, $date, $this->branch())];
     }
 
     /**

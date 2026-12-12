@@ -128,7 +128,7 @@ class BookingCalendarService
             ->map(static fn ($date) => Carbon::parse($date)->toDateString())
             ->flip();
 
-        $onlineClosed = $this->onlineClosedDays->closedBetween($clinic, $from->toDateString(), $to->toDateString());
+        $onlineClosed = $this->onlineClosedDays->closedBetween($clinic, $from->toDateString(), $to->toDateString(), $branch);
 
         $today = $this->slots->today($clinic)->toDateString();
         $days = [];
