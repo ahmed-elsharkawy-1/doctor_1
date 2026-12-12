@@ -110,6 +110,20 @@ class ClinicDaysPageTest extends TestCase
         );
     }
 
+    public function test_only_the_switches_that_change_something_are_drawn(): void
+    {
+        $this->page()
+            ->assertSeeHtml("mountAction('openDay'")
+            ->assertDontSeeHtml("mountAction('closeDay'")
+            ->assertDontSeeHtml("mountAction('closeOnline'")
+            ->assertDontSeeHtml("mountAction('openOnline'")
+            ->set('date', self::WORK_DAY)
+            ->assertSeeHtml("mountAction('closeDay'")
+            ->assertSeeHtml("mountAction('closeOnline'")
+            ->assertDontSeeHtml("mountAction('openDay'")
+            ->assertDontSeeHtml("mountAction('openOnline'");
+    }
+
     public function test_a_past_day_offers_no_switches(): void
     {
         $this->page()

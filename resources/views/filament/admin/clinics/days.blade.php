@@ -56,10 +56,12 @@
                 <p style="margin: 0; opacity: 0.7;">{{ __('clinic_days.state.past') }}</p>
             @else
                 <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-                    {{ $this->closeDayAction }}
-                    {{ $this->openDayAction }}
-                    {{ $this->closeOnlineAction }}
-                    {{ $this->openOnlineAction }}
+                    {{-- Only the switches that change something on this day. --}}
+                    @foreach ([$this->closeDayAction, $this->openDayAction, $this->closeOnlineAction, $this->openOnlineAction] as $action)
+                        @if ($action->isVisible())
+                            {{ $action }}
+                        @endif
+                    @endforeach
                 </div>
             @endif
         </div>
